@@ -1,0 +1,77 @@
+# Kıvılcım — YZO 205 dönem sonu projesi
+
+Türkçe bir sohbet uygulaması. Model: `merterbak/Kivilcim-Bilge-9B-Instruct-TR-GGUF`, `Q4_K_M` (5,53 GB). TÜBİTAK BİLGEM'in Bilge-9B-base modeli üzerine geliştirilmiş topluluk sürümüdür.
+
+**Built with Bilge — https://bilge.gov.tr/license**
+
+- [Model kartı](https://huggingface.co/merterbak/Kivilcim-Bilge-9B-Instruct-TR-GGUF)
+- [Model lisansı](https://huggingface.co/merterbak/Kivilcim-Bilge-9B-Instruct-TR-GGUF/blob/1640ee34fe7b5d24559142f9bcd945186270bce5/LICENSE) ve bildirimleri model imajında `/models/licenses/` dizininde bulunur.
+
+## Mimari
+
+Tarayıcı (HTTP 80) → Apache → Streamlit (8501) → llama.cpp model sunucusu (8080).
+
+Model dosyası Docker imajının parçasıdır. Streamlit ve model portları yalnızca Docker Compose ağı üzerinden kullanılır. Her konteynerde `restart: unless-stopped` ayarı vardır.
+
+## Yerel kullanım
+
+Docker Engine ve Docker Compose v2 gerekir. Model imajı yaklaşık 6 GB, CPU'da çalışması için 16 GiB RAM önerilir.
+
+```bash
+docker compose build
+docker compose up -d
+```
+
+Tarayıcıda `http://localhost` adresine git. Yerel port 80 doluysa `HTTP_PORT=8500 docker compose up -d` komutuyla geçici olarak 8500 kullanabilirsin. EC2 tesliminde port 80 kullanılmalıdır.
+
+## Docker Hub
+
+Docker Hub hesabınla terminalden oturum aç. `KULLANICI_ADI` yerine kendi kullanıcı adını yaz. `.env` dosyası Git tarafından dışlanır.
+
+```bash
+cp .env.example .env
+# .env: MODEL_IMAGE=KULLANICI_ADI/yzo205-kivilcim:1.0
+docker login
+docker compose build model
+docker compose push model
+```
+
+`Dockerfile.model` sabit Hugging Face revizyonundan GGUF'yi indirir ve SHA-256 doğrulaması yapar. Hugging Face token'ına gerek yoktur. `token.txt`, PEM ve diğer kimlik bilgileri Git ve Docker build context dışında tutulur.
+
+## AWS EC2 üzerinde yayınlama
+
+Öneri: Ubuntu 24.04 LTS x86_64, `c7i.2xlarge` (8 vCPU, 16 GiB RAM), 40 GiB gp3 EBS. Modelin CPU'daki gerçek yanıt süresi canlı gösterimden önce ölçülmelidir. Bölgenin ücretini, öğrenci kredisi bakiyesini ve izinli sunucu türlerini AWS konsolundan kontrol et.
+
+Security Group: TCP 22 yalnızca kendi IP adresinden, TCP 80 öğretim elemanının erişebileceği kaynaktan. 8080 ve 8501 için dış erişim kuralı ekleme.
+
+Ubuntu'da Docker Engine ve Compose eklentisini [resmî Docker yönergesi](https://docs.docker.com/engine/install/ubuntu/) ile kur. Ardından GitHub'a yüklenen kaynak kodu EC2 üzerinde klonla.
+
+```bash
+git clone https://github.com/tarhan04a-droid/yzo205-hf-lab.git
+cd yzo205-hf-lab
+cp .env.example .env
+# .env: MODEL_IMAGE=KULLANICI_ADI/yzo205-kivilcim:1.0
+# Gerekiyorsa Docker Hub hesabıyla: docker login
+docker compose pull model
+docker compose build web apache
+docker compose up -d --no-build
+docker compose ps
+```
+
+`http://EC2_PUBLIC_IPV4` ile aç. `docker compose logs -f model` komutunda ilk yüklemeyi takip et. `Ctrl+C` yalnızca günlük takibini kapatır, konteynerler çalışmayı sürdürür. SSH kapandığında sistem `restart: unless-stopped` ile çalışmaya devam eder.
+
+## Bonus özellikleri
+
+1. Yerel Whisper base, iki dakikaya kadar ses dosyasından Türkçe metin çıkarır. Ses dosyasını yükle, **Sesi yazıya çevir** düğmesine bas, metni inceleyip **Sesli soruyu gönder** ile sohbete gönder. Mikrofon kaydı `localhost` veya HTTPS gerektiğinden düz `http://IP` üzerinden dosya yükleme kullanılabilir.
+2. Her model yanıtındaki **Yanıtı sesli oku** düğmesi eSpeak NG ile Türkçe WAV üretir. Ses tanıma ve sesli okuma dış API gerektirmez.
+
+## Canlı gösterim ve rapor
+
+- 30 Aralık 2026 Çarşamba ders saatinde güncel EC2 IPv4 adresi, GitHub kaynak kodu ve Docker Hub model deposu hazır olmalı.
+- Öğretim elemanının tarayıcısında port yazmadan sohbet açılmalı ve en az iki soru cevaplanabilmeli.
+- Raporun tek sayfalık orijinal ekine isim, öğrenci numarası, güncel IP, kullanılan model, Docker Hub deposu, bonus özellikler ve yapım özetini yaz. Adres çubuğu görünecek biçimde iki soru-cevap içeren gerçek ekran görüntüsü ekle. Çıktıyı imzala.
+- AWS sunucusunda çalışmadığın zaman `Stop instance` kullan. Demo sonrasında öğretim elemanından onay alıp ücret doğurabilecek kaynakları temizle.
+
+## Komutlar hakkında
+
+`docker compose build`: Docker imajlarını hazırlar. `docker compose push model`: model imajını Docker Hub'a yükler. `docker compose pull model`: yayınlanan imajı EC2'ye indirir. `docker compose up -d`: servisleri arka planda başlatır. Apache, reverse proxy aracılığıyla 80 numaralı porttan Streamlit'e yönlendirir.

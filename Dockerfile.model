@@ -1,0 +1,14 @@
+# syntax=docker/dockerfile:1.7
+FROM ghcr.io/ggml-org/llama.cpp:server-v1.2.0
+
+LABEL org.opencontainers.image.title="YZO205 Kivilcim Q4 model server" \
+      org.opencontainers.image.description="Built with Bilge — https://bilge.gov.tr/license" \
+      org.opencontainers.image.licenses="bilge-community-1.0"
+
+# The public, immutable Hugging Face revision has no token requirement.
+ADD --checksum=sha256:e2877054e09ea1341608151c9179c649e2834d5f203413e9af25a21a10467f20 --chmod=0644 https://huggingface.co/merterbak/Kivilcim-Bilge-9B-Instruct-TR-GGUF/resolve/1640ee34fe7b5d24559142f9bcd945186270bce5/Kivilcim-Bilge-9B-Instruct-TR-Q4_K_M.gguf /models/kivilcim.gguf
+ADD --chmod=0644 https://huggingface.co/merterbak/Kivilcim-Bilge-9B-Instruct-TR-GGUF/resolve/1640ee34fe7b5d24559142f9bcd945186270bce5/LICENSE /models/licenses/LICENSE
+ADD --chmod=0644 https://huggingface.co/merterbak/Kivilcim-Bilge-9B-Instruct-TR-GGUF/resolve/1640ee34fe7b5d24559142f9bcd945186270bce5/NOTICE /models/licenses/NOTICE
+ADD --chmod=0644 https://huggingface.co/merterbak/Kivilcim-Bilge-9B-Instruct-TR-GGUF/resolve/1640ee34fe7b5d24559142f9bcd945186270bce5/TRADEMARK.md /models/licenses/TRADEMARK.md
+
+EXPOSE 8080

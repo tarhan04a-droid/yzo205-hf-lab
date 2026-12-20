@@ -1,0 +1,4 @@
+streamlit==1.51.0
+requests==2.32.5
+faster-whisper==1.2.1
+huggingface-hub==0.35.3

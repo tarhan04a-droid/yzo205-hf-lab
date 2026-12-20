@@ -1,0 +1,52 @@
+services:
+  model:
+    image: ${MODEL_IMAGE:-yzo205-kivilcim-model:local}
+    build:
+      context: .
+      dockerfile: Dockerfile.model
+    command:
+      - --model
+      - /models/kivilcim.gguf
+      - --alias
+      - kivilcim-q4
+      - --host
+      - 0.0.0.0
+      - --port
+      - '8080'
+      - --ctx-size
+      - '4096'
+      - --parallel
+      - '1'
+      - --threads
+      - ${LLAMA_THREADS:-8}
+      - --n-gpu-layers
+      - '0'
+      - --jinja
+    restart: unless-stopped
+    expose:
+      - '8080'
+
+  web:
+    image: yzo205-kivilcim-web:local
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    environment:
+      MODEL_ENDPOINT: http://model:8080
+      MODEL_NAME: kivilcim-q4
+    depends_on:
+      - model
+    restart: unless-stopped
+    expose:
+      - '8501'
+
+  apache:
+    image: yzo205-kivilcim-apache:local
+    build:
+      context: .
+      dockerfile: Dockerfile.apache
+    ports:
+      - '${HTTP_PORT:-80}:80'
+    depends_on:
+      - web
+    restart: unless-stopped

@@ -1,0 +1,15 @@
+# Credentials, cloud keys, and environment files
+token.txt
+*.pem
+*.key
+.env
+.env.*
+!.env.example
+.aws/
+# Local models and build artifacts
+*.gguf
+*.bin
+__pycache__/
+*.py[cod]
+.venv/
+.streamlit/secrets.toml

@@ -1,0 +1,8 @@
+FROM httpd:2.4
+RUN sed -i \
+    -e 's/^#LoadModule proxy_module /LoadModule proxy_module /' \
+    -e 's/^#LoadModule proxy_http_module /LoadModule proxy_http_module /' \
+    -e 's/^#LoadModule proxy_wstunnel_module /LoadModule proxy_wstunnel_module /' \
+    /usr/local/apache2/conf/httpd.conf \
+    && printf '\nInclude conf/extra/yzo205.conf\n' >> /usr/local/apache2/conf/httpd.conf
+COPY apache.conf /usr/local/apache2/conf/extra/yzo205.conf

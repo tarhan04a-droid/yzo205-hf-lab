@@ -1,0 +1,7 @@
+*
+!Dockerfile.model
+!Dockerfile.web
+!Dockerfile.apache
+!requirements.txt
+!app.py
+!apache.conf
