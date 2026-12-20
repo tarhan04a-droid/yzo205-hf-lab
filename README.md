@@ -26,11 +26,11 @@ Tarayıcıda `http://localhost` adresine git. Yerel port 80 doluysa `HTTP_PORT=8
 
 ## Docker Hub
 
-Docker Hub hesabınla terminalden oturum aç. `KULLANICI_ADI` yerine kendi kullanıcı adını yaz. `.env` dosyası Git tarafından dışlanır.
+Docker Hub hesabınla terminalden oturum aç. `.env` dosyası Git tarafından dışlanır.
 
 ```bash
 cp .env.example .env
-# .env: MODEL_IMAGE=KULLANICI_ADI/yzo205-kivilcim:1.0
+# .env: MODEL_IMAGE=pollmek12/yzo205-kivilcim:1.0
 docker login
 docker compose build model
 docker compose push model
@@ -50,7 +50,7 @@ Ubuntu'da Docker Engine ve Compose eklentisini [resmî Docker yönergesi](https:
 git clone https://github.com/tarhan04a-droid/yzo205-hf-lab.git
 cd yzo205-hf-lab
 cp .env.example .env
-# .env: MODEL_IMAGE=KULLANICI_ADI/yzo205-kivilcim:1.0
+# .env: MODEL_IMAGE=pollmek12/yzo205-kivilcim:1.0
 # Gerekiyorsa Docker Hub hesabıyla: docker login
 docker compose pull model
 docker compose build web apache
