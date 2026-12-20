@@ -58,6 +58,15 @@ docker compose up -d --no-build
 docker compose ps
 ```
 
+Yerel Docker soketine erişimin yoksa model imajını EC2 üzerinde doğrudan derleyip Docker Hub'a yükleyebilirsin. Bu durumda `.env` ayarını yaptıktan sonra yukarıdaki `pull` ve `build web apache` komutları yerine bir kez aşağıdakileri çalıştır:
+
+```bash
+docker login
+docker compose build model web apache
+docker compose push model
+docker compose up -d --no-build
+```
+
 `http://EC2_PUBLIC_IPV4` ile aç. `docker compose logs -f model` komutunda ilk yüklemeyi takip et. `Ctrl+C` yalnızca günlük takibini kapatır, konteynerler çalışmayı sürdürür. SSH kapandığında sistem `restart: unless-stopped` ile çalışmaya devam eder.
 
 ## Bonus özellikleri
