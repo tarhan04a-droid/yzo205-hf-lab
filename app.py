@@ -10,17 +10,20 @@ import streamlit as st
 from faster_whisper import WhisperModel
 
 MODEL_ENDPOINT = os.environ.get("MODEL_ENDPOINT", "http://model:8080").rstrip("/")
-MODEL_NAME = os.environ.get("MODEL_NAME", "kivilcim-q4")
+MODEL_NAME = os.environ.get("MODEL_NAME", "allomaze")
 SYSTEM_PROMPT = (
-    "Sen Türkçe konuşan yardımcı bir sohbet asistanısın. "
+    "Sen Allomaze adlı Türkçe konuşan yardımcı sohbet asistanısın. "
     "Soruyu doğrudan, anlaşılır ve kısa biçimde cevapla. "
     "Emin olmadığın bilgiyi kesinmiş gibi sunma. Kullanıcı başka dilde sorarsa o dilde yanıtla."
 )
-MAX_INPUT_CHARS = 1200
+MAX_INPUT_CHARS = int(os.environ.get("CHAT_INPUT_CHARS", "1200"))
+MAX_HISTORY_CHARS = int(os.environ.get("CHAT_HISTORY_CHARS", "5000"))
+MAX_OUTPUT_TOKENS = int(os.environ.get("MODEL_MAX_TOKENS", "192"))
+WHISPER_THREADS = int(os.environ.get("WHISPER_THREADS", "4"))
 MAX_AUDIO_BYTES = 10 * 1024 * 1024
 
-st.set_page_config(page_title="Kıvılcım | YZO 205", page_icon="✦", layout="centered")
-st.title("Kıvılcım")
+st.set_page_config(page_title="Allomaze | YZO 205", page_icon="✦", layout="centered")
+st.title("Allomaze")
 st.caption("YZO 205 · Kıvılcım-Bilge-9B-Instruct-TR · Q4_K_M")
 st.markdown("[Bilge ile geliştirilmiştir](https://bilge.gov.tr/license). Bağımsız öğrenci projesi.")
 
@@ -31,13 +34,23 @@ if "voice_text" not in st.session_state:
 
 
 def stream_reply(messages: list[dict[str, str]]) -> Iterator[str]:
+    # Retain complete recent conversation turns within the configured budget.
+    history = [messages[-1]]
+    total_chars = len(messages[-1]["content"])
+    for offset in range(len(messages) - 3, -1, -2):
+        turn = messages[offset:offset + 2]
+        turn_chars = sum(len(item["content"]) for item in turn)
+        if total_chars + turn_chars > MAX_HISTORY_CHARS:
+            break
+        history[0:0] = turn
+        total_chars += turn_chars
     payload = {
         "model": MODEL_NAME,
-        "messages": [{"role": "system", "content": SYSTEM_PROMPT}, *messages[-7:]],
+        "messages": [{"role": "system", "content": SYSTEM_PROMPT}, *history],
         "temperature": 0.6,
         "top_p": 0.9,
         "repeat_penalty": 1.0,
-        "max_tokens": 192,
+        "max_tokens": MAX_OUTPUT_TOKENS,
         "stream": True,
     }
     with requests.post(
@@ -72,7 +85,7 @@ def stream_reply(messages: list[dict[str, str]]) -> Iterator[str]:
 
 @st.cache_resource(show_spinner=False)
 def load_whisper() -> WhisperModel:
-    return WhisperModel("/opt/whisper-base", device="cpu", compute_type="int8", cpu_threads=4)
+    return WhisperModel("/opt/whisper-base", device="cpu", compute_type="int8", cpu_threads=WHISPER_THREADS)
 
 
 def transcribe(audio: bytes) -> str:
@@ -143,7 +156,7 @@ for index, message in enumerate(st.session_state.messages):
         else:
             st.markdown(message["content"])
 
-text_question = st.chat_input("Kıvılcım'a bir soru sor…", max_chars=MAX_INPUT_CHARS)
+text_question = st.chat_input("Allomaze'e bir soru sor…", max_chars=MAX_INPUT_CHARS)
 question = (text_question or voice_question or "").strip()
 if question:
     user_message = {"role": "user", "content": question}

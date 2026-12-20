@@ -1,6 +1,6 @@
-# Kıvılcım — YZO 205 dönem sonu projesi
+# Allomaze — YZO 205 dönem sonu projesi
 
-Türkçe bir sohbet uygulaması. Model: `merterbak/Kivilcim-Bilge-9B-Instruct-TR-GGUF`, `Q4_K_M` (5,53 GB). TÜBİTAK BİLGEM'in Bilge-9B-base modeli üzerine geliştirilmiş topluluk sürümüdür.
+Allomaze, Türkçe bir sohbet uygulamasıdır. Model: `merterbak/Kivilcim-Bilge-9B-Instruct-TR-GGUF`, `Q4_K_M` (5,53 GB). TÜBİTAK BİLGEM'in Bilge-9B-base modeli üzerine geliştirilmiş topluluk sürümüdür.
 
 **Built with Bilge — https://bilge.gov.tr/license**
 
@@ -15,7 +15,7 @@ Model dosyası Docker imajının parçasıdır. Streamlit ve model portları yal
 
 ## Yerel kullanım
 
-Docker Engine ve Docker Compose v2 gerekir. Model imajı yaklaşık 6 GB, CPU'da çalışması için 16 GiB RAM önerilir.
+Docker Engine ve Docker Compose v2 gerekir. Model imajı yaklaşık 6 GB. 16 GiB RAM önerilir, 8 GiB sınıfındaki EC2 için sınırlı bağlam ayarları mevcuttur.
 
 ```bash
 docker compose build
@@ -30,7 +30,7 @@ Docker Hub hesabınla terminalden oturum aç. `.env` dosyası Git tarafından d�
 
 ```bash
 cp .env.example .env
-# .env: MODEL_IMAGE=pollmek12/yzo205-kivilcim:1.0
+# .env: MODEL_IMAGE=pollmek12/yzo205-allomaze:1.0
 docker login
 docker compose build model
 docker compose push model
@@ -40,7 +40,7 @@ docker compose push model
 
 ## AWS EC2 üzerinde yayınlama
 
-Öneri: Ubuntu 24.04 LTS x86_64, `c7i.2xlarge` (8 vCPU, 16 GiB RAM), 40 GiB gp3 EBS. Modelin CPU'daki gerçek yanıt süresi canlı gösterimden önce ölçülmelidir. Bölgenin ücretini, öğrenci kredisi bakiyesini ve izinli sunucu türlerini AWS konsolundan kontrol et.
+Ücretsiz AWS planında kullanılabilen `m7i-flex.large` (2 vCPU, 8 GiB RAM), Ubuntu 24.04 LTS x86_64 ve 40 GiB gp3 EBS hedeflenir. `.env.example` düşük RAM için 2048 token bağlam, 128 token yanıt ve 2 CPU iş parçacığı kullanır. Daha güçlü bir sunucuda bu değerler artırılabilir. Modelin CPU'daki gerçek yanıt süresi canlı gösterimden önce ölçülmelidir. Bölgenin ücretini, öğrenci kredisi bakiyesini ve izinli sunucu türlerini AWS konsolundan kontrol et.
 
 Security Group: TCP 22 yalnızca kendi IP adresinden, TCP 80 öğretim elemanının erişebileceği kaynaktan. 8080 ve 8501 için dış erişim kuralı ekleme.
 
@@ -50,7 +50,7 @@ Ubuntu'da Docker Engine ve Compose eklentisini [resmî Docker yönergesi](https:
 git clone https://github.com/tarhan04a-droid/yzo205-hf-lab.git
 cd yzo205-hf-lab
 cp .env.example .env
-# .env: MODEL_IMAGE=pollmek12/yzo205-kivilcim:1.0
+# .env: MODEL_IMAGE=pollmek12/yzo205-allomaze:1.0
 # Gerekiyorsa Docker Hub hesabıyla: docker login
 docker compose pull model
 docker compose build web apache

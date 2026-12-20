@@ -1,6 +1,6 @@
 services:
   model:
-    image: ${MODEL_IMAGE:-yzo205-kivilcim-model:local}
+    image: ${MODEL_IMAGE:-yzo205-allomaze-model:local}
     build:
       context: .
       dockerfile: Dockerfile.model
@@ -8,13 +8,13 @@ services:
       - --model
       - /models/kivilcim.gguf
       - --alias
-      - kivilcim-q4
+      - allomaze
       - --host
       - 0.0.0.0
       - --port
       - '8080'
       - --ctx-size
-      - '4096'
+      - ${LLAMA_CONTEXT:-4096}
       - --parallel
       - '1'
       - --threads
@@ -27,13 +27,17 @@ services:
       - '8080'
 
   web:
-    image: yzo205-kivilcim-web:local
+    image: yzo205-allomaze-web:local
     build:
       context: .
       dockerfile: Dockerfile.web
     environment:
       MODEL_ENDPOINT: http://model:8080
-      MODEL_NAME: kivilcim-q4
+      MODEL_NAME: allomaze
+      MODEL_MAX_TOKENS: ${MODEL_MAX_TOKENS:-192}
+      CHAT_INPUT_CHARS: ${CHAT_INPUT_CHARS:-1200}
+      CHAT_HISTORY_CHARS: ${CHAT_HISTORY_CHARS:-5000}
+      WHISPER_THREADS: ${WHISPER_THREADS:-4}
     depends_on:
       - model
     restart: unless-stopped
@@ -41,7 +45,7 @@ services:
       - '8501'
 
   apache:
-    image: yzo205-kivilcim-apache:local
+    image: yzo205-allomaze-apache:local
     build:
       context: .
       dockerfile: Dockerfile.apache

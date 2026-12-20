@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 FROM ghcr.io/ggml-org/llama.cpp:server-v1.2.0
 
-LABEL org.opencontainers.image.title="YZO205 Kivilcim Q4 model server" \
+LABEL org.opencontainers.image.title="Allomaze — YZO205 Bilge Q4 model server" \
       org.opencontainers.image.description="Built with Bilge — https://bilge.gov.tr/license" \
       org.opencontainers.image.licenses="bilge-community-1.0"
 
