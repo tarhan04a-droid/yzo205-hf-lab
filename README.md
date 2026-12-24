@@ -40,7 +40,7 @@ docker compose push model
 
 ## AWS EC2 üzerinde yayınlama
 
-Ücretsiz AWS planında kullanılabilen `m7i-flex.large` (2 vCPU, 8 GiB RAM), Ubuntu 24.04 LTS x86_64 ve 40 GiB gp3 EBS hedeflenir. `.env.example` düşük RAM için 2048 token bağlam, 128 token yanıt ve 2 CPU iş parçacığı kullanır. Daha güçlü bir sunucuda bu değerler artırılabilir. Modelin CPU'daki gerçek yanıt süresi canlı gösterimden önce ölçülmelidir. Bölgenin ücretini, öğrenci kredisi bakiyesini ve izinli sunucu türlerini AWS konsolundan kontrol et.
+Ücretsiz AWS planında kullanılabilen `m7i-flex.large` (2 vCPU, 8 GiB RAM), Ubuntu 24.04 LTS x86_64 ve 40 GiB gp3 EBS hedeflenir. `.env.example` düşük RAM için 16.384 token bağlam, 128 token yanıt ve 2 CPU iş parçacığı kullanır. Q8 KV önbelleği, Flash Attention, repack kapalı ve düşük batch boyutları RAM kullanımını sınırlar. 16.384 token kapasitesinde 738 token giriş ve 7 token yanıt, Whisper base bellekteyken AWS üzerinde 46,4 saniyede tamamlandı; bu ölçüm tam dolu 16K bağlam performansı değildir. Daha güçlü bir sunucuda bağlam ve bellek sınırları artırılabilir. Modelin CPU'daki gerçek yanıt süresi canlı gösterimden önce ölçülmelidir. Bölgenin ücretini, öğrenci kredisi bakiyesini ve izinli sunucu türlerini AWS konsolundan kontrol et.
 
 Security Group: TCP 22 yalnızca kendi IP adresinden, TCP 80 öğretim elemanının erişebileceği kaynaktan. 8080 ve 8501 için dış erişim kuralı ekleme.
 

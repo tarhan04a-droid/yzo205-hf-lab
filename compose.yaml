@@ -14,7 +14,7 @@ services:
       - --port
       - '8080'
       - --ctx-size
-      - ${LLAMA_CONTEXT:-4096}
+      - ${LLAMA_CONTEXT:-16384}
       - --parallel
       - '1'
       - --threads
@@ -22,6 +22,19 @@ services:
       - --n-gpu-layers
       - '0'
       - --jinja
+      - --cache-type-k
+      - q8_0
+      - --cache-type-v
+      - q8_0
+      - --flash-attn
+      - 'on'
+      - --no-repack
+      - --batch-size
+      - '256'
+      - --ubatch-size
+      - '128'
+    mem_limit: 6656m
+    memswap_limit: 7168m
     restart: unless-stopped
     expose:
       - '8080'
