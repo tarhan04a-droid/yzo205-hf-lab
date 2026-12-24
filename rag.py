@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
 
-STOPWORDS = set("acaba ama bana ben bilgi bir bu da de daha ile ilgili için mi mı mu mü nasıl ne nedir o olarak sana şu ve veya verir misin hakkında anlat önceki sohbet merhaba selam teşekkür ederim lütfen söyler misin".split())
+STOPWORDS = set("acaba ama bana ben bilgi bir bu da de daha ile ilgili için mi mı mu mü nasıl ne nedir o olarak sana şu ve veya verir misin hakkında anlat önceki sohbet sordum sormuştum sordun hatırla hatırlıyor musun söyle demiştim merhaba selam teşekkür ederim lütfen söyler misin".split())
 
 
 def terms(text: str) -> list[str]:
@@ -80,7 +80,7 @@ def retrieve_wikipedia(query: str, limit: int = 4) -> list[Passage]:
     expression = " OR ".join(f'"{word}"' for word in words)
     with closing(sqlite3.connect(f"file:{WIKIPEDIA_DB}?mode=ro", uri=True)) as connection:
         rows = connection.execute(
-            "SELECT title, body FROM wiki WHERE wiki MATCH ? ORDER BY bm25(wiki, 5.0, 1.0) LIMIT ?",
+            "SELECT title, body FROM wiki WHERE wiki MATCH ? AND rank MATCH 'bm25(5.0, 1.0)' ORDER BY rank LIMIT ?",
             (expression, limit * 3),
         ).fetchall()
     results = []
@@ -90,7 +90,24 @@ def retrieve_wikipedia(query: str, limit: int = 4) -> list[Passage]:
             continue
         seen.add(title)
         source = f"Türkçe Vikipedi: {title} (https://tr.wikipedia.org/wiki/{quote(title.replace(' ', '_'))}) – CC BY-SA 3.0, 21.07.2023"
-        results.append(Passage(source, body))
+        results.append(Passage(source, f"{title}: {body}"))
         if len(results) == limit:
             break
     return results
+
+
+def focused_passage(query: str, passage: Passage, max_words: int = 80) -> Passage:
+    """Keep a short contiguous excerpt around the most relevant words."""
+    words = passage.text.split()
+    if len(words) <= max_words:
+        return passage
+    query_terms = set(terms(query))
+    matches = [bool(query_terms.intersection(terms(word))) for word in words]
+    score = sum(matches[:max_words])
+    best_score, best_start = score, 0
+    for start in range(1, len(words) - max_words + 1):
+        score += matches[start + max_words - 1] - matches[start - 1]
+        if score > best_score:
+            best_score, best_start = score, start
+    excerpt = " ".join(words[best_start:best_start + max_words])
+    return Passage(passage.source, excerpt)

@@ -92,12 +92,12 @@ Allomaze, llama.cpp sohbet şablonunu ve modelin token sayacını kullanarak son
 
 ### Yerel bilgi araması (RAG)
 
-Allomaze, `knowledge/` dizinindeki Markdown belgelerini ve oturumda yüklenen UTF-8 TXT/MD dosyalarını BM25 ile arar. En fazla dört ilgili metin parçası, gerçek model bağlam bütçesine sığdığı ölçüde modele iletilir. Harici arama, API veya ek model gerekmez. Kaynaklar sohbet yanıtının altında görülebilir. Yeni kalıcı belgeler `knowledge/` dizinine eklenip web imajı yeniden oluşturulabilir. İlk iki belge resmi kültür ve turizm müdürlüklerinin coğrafya bilgilerine dayanır; kapsam belge koleksiyonuyla sınırlıdır.
+Allomaze, `knowledge/` dizinindeki Markdown belgelerini ve oturumda yüklenen UTF-8 TXT/MD dosyalarını BM25 ile arar. En fazla iki ilgili metin parçası, her biri 80 kelimeyle sınırlanarak gerçek model bağlam bütçesine sığdığı ölçüde modele iletilir. Harici arama, API veya ek model gerekmez. Son sorgunun kaynakları yan panelden görülebilir. Yeni kalıcı belgeler `knowledge/` dizinine eklenip web imajı yeniden oluşturulabilir. İlk iki belge resmi kültür ve turizm müdürlüklerinin coğrafya bilgilerine dayanır; kapsam belge koleksiyonuyla sınırlıdır.
 
 
 #### Genel Türkçe bilgi koleksiyonu
 
-Kaggle: [Turkish Wikipedia in JSON (2023-07-21)](https://www.kaggle.com/datasets/caganatan/turkish-wikipedia-in-json-2023-07-21), caganatan. Kaynak Türkçe Vikipedi ve katkıda bulunan yazarlarıdır. Veri seti CC BY-SA 3.0 lisanslıdır; [lisans metni](https://creativecommons.org/licenses/by-sa/3.0/). Makaleler metin parçalarına ayrılır ve SQLite FTS5 ile yerel olarak aranır. Kaynak başlığı, Vikipedi bağlantısı, arşiv tarihi ve lisansı yanıtın kaynak bölümünde gösterilir.
+Kaggle: [Turkish Wikipedia in JSON (2023-07-21)](https://www.kaggle.com/datasets/caganatan/turkish-wikipedia-in-json-2023-07-21), caganatan. Kaynak Türkçe Vikipedi ve katkıda bulunan yazarlarıdır. Veri seti CC BY-SA 3.0 lisanslıdır; [lisans metni](https://creativecommons.org/licenses/by-sa/3.0/). Makaleler metin parçalarına ayrılır ve SQLite FTS5 ile yerel olarak aranır. Kaynak başlığı, Vikipedi bağlantısı, arşiv tarihi ve lisansı yan panelin kaynak bölümünde gösterilir.
 
 Arşivi indirip indekslemek için (Python 3, standart kütüphane ve SQLite FTS5 yeterlidir):
 
