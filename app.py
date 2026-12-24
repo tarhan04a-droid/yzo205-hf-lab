@@ -1,5 +1,6 @@
 import io
 import json
+import logging
 import os
 import re
 import subprocess
@@ -10,7 +11,7 @@ import requests
 import streamlit as st
 from faster_whisper import WhisperModel
 
-from rag import Passage, local_passages, passages, retrieve, retrieve_wikipedia, wikipedia_count, focused_passage
+from rag import Passage, local_passages, passages, retrieve, retrieve_wikipedia, wikipedia_count, focused_passage, place_phrase
 
 MODEL_ENDPOINT = os.environ.get("MODEL_ENDPOINT", "http://model:8080").rstrip("/")
 MODEL_NAME = os.environ.get("MODEL_NAME", "allomaze")
@@ -27,6 +28,7 @@ SYSTEM_PROMPT = (
 MAX_OUTPUT_TOKENS = int(os.environ.get("MODEL_MAX_TOKENS", "192"))
 WHISPER_THREADS = int(os.environ.get("WHISPER_THREADS", "4"))
 MAX_AUDIO_BYTES = 10 * 1024 * 1024
+LOGGER = logging.getLogger(__name__)
 
 st.set_page_config(page_title="Allomaze | YZO 205", page_icon="✦", layout="centered")
 st.title("Allomaze")
@@ -225,6 +227,7 @@ with st.sidebar:
                 if not transcription:
                     st.warning("Anlaşılır konuşma bulunamadı. Tekrar deneyebilirsin.")
             except Exception:
+                LOGGER.exception("Audio file transcription failed")
                 st.error("Ses dosyası çözümlenemedi. Daha kısa veya farklı bir dosya dene.")
     st.text_area("Algılanan soru", key="voice_text", height=100)
     if st.button("Sesli soruyu gönder", disabled=not st.session_state.voice_text.strip(), use_container_width=True):
@@ -249,6 +252,7 @@ if submission and submission.audio:
             if not spoken:
                 st.warning("Anlaşılır konuşma bulunamadı. Tekrar deneyebilirsin.")
         except Exception:
+            LOGGER.exception("Chat audio transcription failed")
             st.error("Ses kaydı çözümlenemedi. Daha kısa bir kayıt dene.")
 question = (text_question or voice_question or "").strip()
 if question:
@@ -261,7 +265,12 @@ if question:
                 local = retrieve(question, knowledge, limit=1)
                 evidence = [*local, *retrieve_wikipedia(question, limit=2 - len(local))]
                 evidence = [focused_passage(question, passage) for passage in evidence]
-            answer = st.write_stream(stream_reply([*st.session_state.messages, user_message], evidence))
+            if place_phrase(question) and not evidence:
+                answer = ("Bu yerin konumunu yerel bilgi kaynaklarımda doğrulayamadım. "
+                          "Yer aldığı il veya bölgeyi biliyorsan belirtir misin?")
+                st.markdown(answer)
+            else:
+                answer = st.write_stream(stream_reply([*st.session_state.messages, user_message], evidence))
             if not isinstance(answer, str) or not answer.strip():
                 raise RuntimeError("Model boş bir yanıt gönderdi. Tekrar dene.")
         except (requests.RequestException, ValueError, RuntimeError) as error:

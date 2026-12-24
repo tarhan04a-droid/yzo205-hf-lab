@@ -10,12 +10,28 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
 
-STOPWORDS = set("acaba ama bana ben bilgi bir bu da de daha ile ilgili için mi mı mu mü nasıl ne nedir o olarak sana şu ve veya verir misin hakkında anlat önceki sohbet sordum sormuştum sordun hatırla hatırlıyor musun söyle demiştim merhaba selam teşekkür ederim lütfen söyler misin".split())
+STOPWORDS = set("acaba ama bana ben bilgi bir bu da de daha ile ilgili için mi mı mu mü nasıl ne nedir o olarak sana şu ve veya verir misin hakkında anlat nerede nerde nerededir nerdedir neresi neresinde hangi kaç kimdir kim önceki sohbet sordum sormuştum sordun hatırla hatırlıyor musun söyle demiştim merhaba selam teşekkür ederim lütfen söyler misin".split())
 
 
 def terms(text: str) -> list[str]:
     normalized = text.translate(str.maketrans("İI", "iı")).lower()
-    return [word for word in re.findall(r"[^\W_]+", normalized) if word not in STOPWORDS and len(word) > 1]
+    words = re.findall(r"[^\W_]+", normalized)
+    return ["geçidi" if word == "geçiti" else word for word in words if word not in STOPWORDS and len(word) > 1]
+
+
+PLACE_TYPES = {"geçit", "geçidi", "dağ", "dağı", "göl", "gölü", "köy", "köyü", "mahalle", "mahallesi", "nehir", "nehri", "boğaz", "boğazı", "yayla", "yaylası", "ova", "ovası"}
+LOCATION_WORDS = {"nerede", "nerde", "nerededir", "nerdedir", "neresi", "neresinde", "konumu"}
+
+
+def place_phrase(query: str) -> str | None:
+    words = list(dict.fromkeys(terms(query)))
+    raw = set(re.findall(r"[^\W_]+", query.lower()))
+    if not raw.intersection(LOCATION_WORDS):
+        return None
+    for index, word in enumerate(words[1:], 1):
+        if word in PLACE_TYPES and words[index - 1] not in PLACE_TYPES:
+            return f"{words[index - 1]} {word}"
+    return None
 
 
 @dataclass(frozen=True)
@@ -41,6 +57,7 @@ def local_passages(directory: Path) -> list[Passage]:
 
 def retrieve(query: str, documents: list[Passage], limit: int = 4) -> list[Passage]:
     query_terms = set(terms(query))
+    phrase = place_phrase(query)
     if not query_terms or not documents:
         return []
     frequencies = [Counter(terms(doc.source + " " + doc.text)) for doc in documents]
@@ -53,7 +70,9 @@ def retrieve(query: str, documents: list[Passage], limit: int = 4) -> list[Passa
     ranked = []
     for doc, counter, length in zip(documents, frequencies, lengths):
         matched = query_terms.intersection(counter)
-        if not matched:
+        if phrase and f" {phrase} " not in " " + " ".join(terms(doc.source + " " + doc.text)) + " ":
+            continue
+        if not matched or len(matched) < min(2, len(query_terms)):
             continue
         score = sum(idf[word] * counter[word] * 2.2 / (counter[word] + 1.2 * (0.25 + 0.75 * length / average)) for word in matched)
         ranked.append((score, doc))
@@ -77,12 +96,17 @@ def retrieve_wikipedia(query: str, limit: int = 4) -> list[Passage]:
     words = list(dict.fromkeys(terms(query)))[:12]
     if not words:
         return []
-    expression = " OR ".join(f'"{word}"' for word in words)
+    phrase = place_phrase(query)
+    expressions = [f'"{phrase}"'] if phrase else [f'"{" ".join(words)}"', " AND ".join(f'"{word}"' for word in words)]
     with closing(sqlite3.connect(f"file:{WIKIPEDIA_DB}?mode=ro", uri=True)) as connection:
-        rows = connection.execute(
-            "SELECT title, body FROM wiki WHERE wiki MATCH ? AND rank MATCH 'bm25(5.0, 1.0)' ORDER BY rank LIMIT ?",
-            (expression, limit * 3),
-        ).fetchall()
+        rows = []
+        for expression in dict.fromkeys(expressions):
+            rows = connection.execute(
+                "SELECT title, body FROM wiki WHERE wiki MATCH ? AND rank MATCH 'bm25(5.0, 1.0)' ORDER BY rank LIMIT ?",
+                (expression, limit * 3),
+            ).fetchall()
+            if rows:
+                break
     results = []
     seen = set()
     for title, body in rows:
