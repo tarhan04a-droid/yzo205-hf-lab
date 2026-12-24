@@ -88,3 +88,8 @@ Allomaze, llama.cpp sohbet şablonunu ve modelin token sayacını kullanarak son
 ## Komutlar hakkında
 
 `docker compose build`: Docker imajlarını hazırlar. `docker compose push model`: model imajını Docker Hub'a yükler. `docker compose pull model`: yayınlanan imajı EC2'ye indirir. `docker compose up -d`: servisleri arka planda başlatır. Apache, reverse proxy aracılığıyla 80 numaralı porttan Streamlit'e yönlendirir.
+
+
+### Yerel bilgi araması (RAG)
+
+Allomaze, `knowledge/` dizinindeki Markdown belgelerini ve oturumda yüklenen UTF-8 TXT/MD dosyalarını BM25 ile arar. En fazla dört ilgili metin parçası, gerçek model bağlam bütçesine sığdığı ölçüde modele iletilir. Harici arama, API veya ek model gerekmez. Kaynaklar sohbet yanıtının altında görülebilir. Yeni kalıcı belgeler `knowledge/` dizinine eklenip web imajı yeniden oluşturulabilir. İlk iki belge resmi kültür ve turizm müdürlüklerinin coğrafya bilgilerine dayanır; kapsam belge koleksiyonuyla sınırlıdır.
