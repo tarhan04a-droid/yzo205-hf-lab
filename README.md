@@ -71,7 +71,7 @@ docker compose up -d --no-build
 
 ## Bağlam yönetimi ve doğruluk
 
-Allomaze, llama.cpp sohbet şablonunu ve modelin token sayacını kullanarak son soruyu korur, eski konuşma turlarını 1000 token bütçesi içinde tutar. Çıktı için ayrı alan bırakılır. Düşük sıcaklık ve DRY tekrar kontrolü gereksiz üretimi azaltır. Modelin yanıtları kesin doğruluk garantisi taşımaz.
+Allomaze, llama.cpp sohbet şablonunu ve modelin token sayacını kullanarak son soruyu korur, eski konuşma turlarını sunucunun `/props` üzerinden bildirdiği gerçek bağlam kapasitesi içinde tutar. Yanıt tokenları ve 64 token güvenlik payı ayrılır; sabit geçmiş veya soru karakter sınırı uygulanmaz. Düşük sıcaklık ve DRY tekrar kontrolü gereksiz üretimi azaltır. Modelin yanıtları kesin doğruluk garantisi taşımaz.
 
 ## Bonus özellikleri
 

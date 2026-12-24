@@ -18,13 +18,6 @@ SYSTEM_PROMPT = (
     "Sorunun bağlamından sapma ve aynı düşünceyi tekrarlama. "
     "Kullanıcı başka dilde sorarsa o dilde yanıtla."
 )
-MAX_INPUT_CHARS = int(os.environ.get("CHAT_INPUT_CHARS", "1200"))
-MAX_HISTORY_CHARS = int(os.environ.get("CHAT_HISTORY_CHARS", "5000"))
-MODEL_CONTEXT = int(os.environ.get("LLAMA_CONTEXT", "4096"))
-PROMPT_TOKEN_BUDGET = min(
-    int(os.environ.get("CHAT_PROMPT_TOKENS", "1000")),
-    MODEL_CONTEXT - int(os.environ.get("MODEL_MAX_TOKENS", "192")) - 64,
-)
 MAX_OUTPUT_TOKENS = int(os.environ.get("MODEL_MAX_TOKENS", "192"))
 WHISPER_THREADS = int(os.environ.get("WHISPER_THREADS", "4"))
 MAX_AUDIO_BYTES = 10 * 1024 * 1024
@@ -55,24 +48,29 @@ def prompt_token_count(messages: list[dict[str, str]]) -> int:
 
 
 def compact_context(messages: list[dict[str, str]]) -> list[dict[str, str]]:
-    # Keep the original question and system prompt intact. Remove whole older
-    # turns rather than using the small model to generate potentially false summaries.
+    # Read the actual context size allocated to the single model slot.
+    properties = requests.get(f"{MODEL_ENDPOINT}/props", timeout=(10, 30))
+    properties.raise_for_status()
+    context_size = int(properties.json()["default_generation_settings"]["n_ctx"])
+    budget = context_size - MAX_OUTPUT_TOKENS - 64
     system = {"role": "system", "content": SYSTEM_PROMPT}
-    history = [messages[-1]]
-    if prompt_token_count([system, *history]) > PROMPT_TOKEN_BUDGET:
-        raise RuntimeError("Soru bağlam sınırını aşıyor. Daha kısa bir soru yaz.")
-    total_chars = len(messages[-1]["content"])
-    for offset in range(len(messages) - 3, -1, -2):
-        turn = messages[offset:offset + 2]
-        turn_chars = sum(len(item["content"]) for item in turn)
-        if total_chars + turn_chars > MAX_HISTORY_CHARS:
-            break
-        candidate = [*turn, *history]
-        if prompt_token_count([system, *candidate]) > PROMPT_TOKEN_BUDGET:
-            break
-        history = candidate
-        total_chars += turn_chars
-    return [system, *history]
+    latest = [system, messages[-1]]
+    if prompt_token_count(latest) > budget:
+        raise RuntimeError(f"Soru kullanılabilir {budget} token sınırını aşıyor.")
+
+    # Find the largest suffix of complete turns within the actual token budget.
+    # Keep the latest question intact; all messages remain visible in the UI.
+    low, high = 0, (len(messages) - 1) // 2
+    best = latest
+    while low <= high:
+        turns = (low + high) // 2
+        candidate = [system, *messages[-(2 * turns + 1):]]
+        if prompt_token_count(candidate) <= budget:
+            best = candidate
+            low = turns + 1
+        else:
+            high = turns - 1
+    return best
 
 
 def stream_reply(messages: list[dict[str, str]]) -> Iterator[str]:
@@ -171,17 +169,17 @@ with st.sidebar:
     if st.button("Sesi yazıya çevir", disabled=audio is None, use_container_width=True):
         with st.spinner("Ses çözümleniyor…"):
             try:
-                transcription = transcribe(audio.getvalue())[:MAX_INPUT_CHARS]
+                transcription = transcribe(audio.getvalue())
                 st.session_state.voice_text = transcription
                 if not transcription:
                     st.warning("Anlaşılır konuşma bulunamadı. Tekrar deneyebilirsin.")
             except Exception:
                 st.error("Ses dosyası çözümlenemedi. Daha kısa veya farklı bir dosya dene.")
-    st.text_area("Algılanan soru", key="voice_text", max_chars=MAX_INPUT_CHARS, height=100)
+    st.text_area("Algılanan soru", key="voice_text", height=100)
     if st.button("Sesli soruyu gönder", disabled=not st.session_state.voice_text.strip(), use_container_width=True):
         voice_question = st.session_state.voice_text.strip()
     st.caption("Ses tanıma: yerel Whisper · Sesli cevap: yerel eSpeak NG")
-    st.caption("Bağlam sıkıştırma etkin · Son soru korunur, eski turlar token sınırına göre çıkarılır.")
+    st.caption("Bağlam sıkıştırma etkin · Son soru korunur, eski turlar modelin gerçek bağlam kapasitesine göre çıkarılır.")
 
 for index, message in enumerate(st.session_state.messages):
     with st.chat_message(message["role"]):
@@ -190,7 +188,7 @@ for index, message in enumerate(st.session_state.messages):
         else:
             st.markdown(message["content"])
 
-text_question = st.chat_input("Allomaze'e bir soru sor…", max_chars=MAX_INPUT_CHARS)
+text_question = st.chat_input("Allomaze'e bir soru sor…")
 question = (text_question or voice_question or "").strip()
 if question:
     user_message = {"role": "user", "content": question}
