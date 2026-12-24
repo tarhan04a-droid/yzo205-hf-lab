@@ -10,7 +10,7 @@ import requests
 import streamlit as st
 from faster_whisper import WhisperModel
 
-from rag import Passage, local_passages, passages, retrieve
+from rag import Passage, local_passages, passages, retrieve, retrieve_wikipedia, wikipedia_count
 
 MODEL_ENDPOINT = os.environ.get("MODEL_ENDPOINT", "http://model:8080").rstrip("/")
 MODEL_NAME = os.environ.get("MODEL_NAME", "allomaze")
@@ -207,13 +207,12 @@ with st.sidebar:
             continue
         remaining_bytes -= document.size
         knowledge.extend(passages(document.name, content))
-    st.caption(f"{len(knowledge)} belge parçası aramaya hazır.")
+    st.caption(f"{wikipedia_count():,} Wikipedia metin parçası · {len(knowledge)} ek belge parçası")
     st.divider()
     st.subheader("Sesli soru")
     st.caption("Mikrofon HTTPS veya localhost gerektirebilir. HTTP adresinde ses dosyası yükleyebilirsin.")
-    recording = st.audio_input("Sesini kaydet", sample_rate=16000)
     uploaded = st.file_uploader("Ses dosyası yükle", type=["wav", "mp3", "m4a", "ogg", "flac"])
-    audio = uploaded if uploaded is not None else recording
+    audio = uploaded
     if st.button("Sesi yazıya çevir", disabled=audio is None, use_container_width=True):
         with st.spinner("Ses çözümleniyor…"):
             try:
@@ -242,7 +241,17 @@ for index, message in enumerate(st.session_state.messages):
         else:
             st.markdown(message["content"])
 
-text_question = st.chat_input("Allomaze'e bir soru sor…")
+submission = st.chat_input("Allomaze'e bir soru sor…", accept_audio=True, audio_sample_rate=16000)
+text_question = submission.text.strip() if submission else ""
+if submission and submission.audio:
+    with st.spinner("Ses çözümleniyor…"):
+        try:
+            spoken = transcribe(submission.audio.getvalue())
+            text_question = " ".join(part for part in (text_question, spoken) if part)
+            if not spoken:
+                st.warning("Anlaşılır konuşma bulunamadı. Tekrar deneyebilirsin.")
+        except Exception:
+            st.error("Ses kaydı çözümlenemedi. Daha kısa bir kayıt dene.")
 question = (text_question or voice_question or "").strip()
 if question:
     user_message = {"role": "user", "content": question}
@@ -250,7 +259,7 @@ if question:
         st.markdown(question)
     with st.chat_message("assistant"):
         try:
-            evidence = retrieve(question, knowledge)
+            evidence = [*retrieve(question, knowledge, limit=2), *retrieve_wikipedia(question, limit=4)][:4]
             answer = st.write_stream(stream_reply([*st.session_state.messages, user_message], evidence))
             if not isinstance(answer, str) or not answer.strip():
                 raise RuntimeError("Model boş bir yanıt gönderdi. Tekrar dene.")

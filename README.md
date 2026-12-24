@@ -93,3 +93,19 @@ Allomaze, llama.cpp sohbet şablonunu ve modelin token sayacını kullanarak son
 ### Yerel bilgi araması (RAG)
 
 Allomaze, `knowledge/` dizinindeki Markdown belgelerini ve oturumda yüklenen UTF-8 TXT/MD dosyalarını BM25 ile arar. En fazla dört ilgili metin parçası, gerçek model bağlam bütçesine sığdığı ölçüde modele iletilir. Harici arama, API veya ek model gerekmez. Kaynaklar sohbet yanıtının altında görülebilir. Yeni kalıcı belgeler `knowledge/` dizinine eklenip web imajı yeniden oluşturulabilir. İlk iki belge resmi kültür ve turizm müdürlüklerinin coğrafya bilgilerine dayanır; kapsam belge koleksiyonuyla sınırlıdır.
+
+
+#### Genel Türkçe bilgi koleksiyonu
+
+Kaggle: [Turkish Wikipedia in JSON (2023-07-21)](https://www.kaggle.com/datasets/caganatan/turkish-wikipedia-in-json-2023-07-21), caganatan. Kaynak Türkçe Vikipedi ve katkıda bulunan yazarlarıdır. Veri seti CC BY-SA 3.0 lisanslıdır; [lisans metni](https://creativecommons.org/licenses/by-sa/3.0/). Makaleler metin parçalarına ayrılır ve SQLite FTS5 ile yerel olarak aranır. Kaynak başlığı, Vikipedi bağlantısı, arşiv tarihi ve lisansı yanıtın kaynak bölümünde gösterilir.
+
+Arşivi indirip indekslemek için (Python 3, standart kütüphane ve SQLite FTS5 yeterlidir):
+
+```sh
+mkdir -p data
+curl -fL https://www.kaggle.com/api/v1/datasets/download/caganatan/turkish-wikipedia-in-json-2023-07-21 -o data/wiki.zip
+python3 build_wikipedia_index.py data/wiki.zip data/wiki.sqlite
+docker compose up -d --build web
+```
+
+AWS'de `WIKIPEDIA_DATA_DIR` ortam değişkeniyle indeksin bulunduğu dizin seçilebilir. Veri seti ve büyük indeks Git deposuna eklenmez. Genel bilgi araması HTTP isteği göndermeden çalışır. Sesli soru, sohbet kutusundaki mikrofon düğmesiyle kaydedilip Whisper ile yazıya çevrilir.

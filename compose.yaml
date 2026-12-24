@@ -49,6 +49,9 @@ services:
       MODEL_NAME: allomaze
       MODEL_MAX_TOKENS: ${MODEL_MAX_TOKENS:-192}
       WHISPER_THREADS: ${WHISPER_THREADS:-4}
+      WIKIPEDIA_DB: /data/wiki.sqlite
+    volumes:
+      - ${WIKIPEDIA_DATA_DIR:-./data}:/data:ro
     depends_on:
       - model
     restart: unless-stopped

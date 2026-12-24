@@ -1,12 +1,16 @@
 """Small, offline lexical retrieval index for Allomaze."""
 import math
+import os
+import sqlite3
 import re
 from collections import Counter
 from collections.abc import Iterable
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import quote
 
-STOPWORDS = set("acaba ama bana ben bilgi bir bu da de daha ile ilgili için mi mı mu mü nasıl ne nedir o olarak sana şu ve veya verir misin hakkında anlat önceki sohbet".split())
+STOPWORDS = set("acaba ama bana ben bilgi bir bu da de daha ile ilgili için mi mı mu mü nasıl ne nedir o olarak sana şu ve veya verir misin hakkında anlat önceki sohbet merhaba selam teşekkür ederim lütfen söyler misin".split())
 
 
 def terms(text: str) -> list[str]:
@@ -55,3 +59,38 @@ def retrieve(query: str, documents: list[Passage], limit: int = 4) -> list[Passa
         ranked.append((score, doc))
     ranked.sort(key=lambda item: item[0], reverse=True)
     return [doc for _, doc in ranked[:limit]]
+
+
+WIKIPEDIA_DB = Path(os.environ.get("WIKIPEDIA_DB", "/data/wiki.sqlite"))
+
+
+def wikipedia_count() -> int:
+    if not WIKIPEDIA_DB.is_file():
+        return 0
+    with closing(sqlite3.connect(f"file:{WIKIPEDIA_DB}?mode=ro", uri=True)) as connection:
+        return int(connection.execute("SELECT value FROM metadata WHERE key='passages'").fetchone()[0])
+
+
+def retrieve_wikipedia(query: str, limit: int = 4) -> list[Passage]:
+    if not WIKIPEDIA_DB.is_file():
+        return []
+    words = list(dict.fromkeys(terms(query)))[:12]
+    if not words:
+        return []
+    expression = " OR ".join(f'"{word}"' for word in words)
+    with closing(sqlite3.connect(f"file:{WIKIPEDIA_DB}?mode=ro", uri=True)) as connection:
+        rows = connection.execute(
+            "SELECT title, body FROM wiki WHERE wiki MATCH ? ORDER BY bm25(wiki, 5.0, 1.0) LIMIT ?",
+            (expression, limit * 3),
+        ).fetchall()
+    results = []
+    seen = set()
+    for title, body in rows:
+        if title in seen:
+            continue
+        seen.add(title)
+        source = f"Türkçe Vikipedi: {title} (https://tr.wikipedia.org/wiki/{quote(title.replace(' ', '_'))}) – CC BY-SA 3.0, 21.07.2023"
+        results.append(Passage(source, body))
+        if len(results) == limit:
+            break
+    return results
