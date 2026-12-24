@@ -14,10 +14,17 @@ MODEL_NAME = os.environ.get("MODEL_NAME", "allomaze")
 SYSTEM_PROMPT = (
     "Sen Allomaze adlı Türkçe konuşan yardımcı sohbet asistanısın. "
     "Soruyu doğrudan, anlaşılır ve kısa biçimde cevapla. "
-    "Emin olmadığın bilgiyi kesinmiş gibi sunma. Kullanıcı başka dilde sorarsa o dilde yanıtla."
+    "Bilmediğin veya doğrulayamadığın bilgiyi uydurma; belirsizliğini açıkça belirt. "
+    "Sorunun bağlamından sapma ve aynı düşünceyi tekrarlama. "
+    "Kullanıcı başka dilde sorarsa o dilde yanıtla."
 )
 MAX_INPUT_CHARS = int(os.environ.get("CHAT_INPUT_CHARS", "1200"))
 MAX_HISTORY_CHARS = int(os.environ.get("CHAT_HISTORY_CHARS", "5000"))
+MODEL_CONTEXT = int(os.environ.get("LLAMA_CONTEXT", "4096"))
+PROMPT_TOKEN_BUDGET = min(
+    int(os.environ.get("CHAT_PROMPT_TOKENS", "1000")),
+    MODEL_CONTEXT - int(os.environ.get("MODEL_MAX_TOKENS", "192")) - 64,
+)
 MAX_OUTPUT_TOKENS = int(os.environ.get("MODEL_MAX_TOKENS", "192"))
 WHISPER_THREADS = int(os.environ.get("WHISPER_THREADS", "4"))
 MAX_AUDIO_BYTES = 10 * 1024 * 1024
@@ -33,22 +40,48 @@ if "voice_text" not in st.session_state:
     st.session_state.voice_text = ""
 
 
-def stream_reply(messages: list[dict[str, str]]) -> Iterator[str]:
-    # Retain complete recent conversation turns within the configured budget.
+def prompt_token_count(messages: list[dict[str, str]]) -> int:
+    template = requests.post(
+        f"{MODEL_ENDPOINT}/apply-template", json={"messages": messages}, timeout=(10, 30)
+    )
+    template.raise_for_status()
+    tokens = requests.post(
+        f"{MODEL_ENDPOINT}/tokenize",
+        json={"content": template.json()["prompt"], "add_special": True, "parse_special": True},
+        timeout=(10, 30),
+    )
+    tokens.raise_for_status()
+    return len(tokens.json()["tokens"])
+
+
+def compact_context(messages: list[dict[str, str]]) -> list[dict[str, str]]:
+    # Keep the original question and system prompt intact. Remove whole older
+    # turns rather than using the small model to generate potentially false summaries.
+    system = {"role": "system", "content": SYSTEM_PROMPT}
     history = [messages[-1]]
+    if prompt_token_count([system, *history]) > PROMPT_TOKEN_BUDGET:
+        raise RuntimeError("Soru bağlam sınırını aşıyor. Daha kısa bir soru yaz.")
     total_chars = len(messages[-1]["content"])
     for offset in range(len(messages) - 3, -1, -2):
         turn = messages[offset:offset + 2]
         turn_chars = sum(len(item["content"]) for item in turn)
         if total_chars + turn_chars > MAX_HISTORY_CHARS:
             break
-        history[0:0] = turn
+        candidate = [*turn, *history]
+        if prompt_token_count([system, *candidate]) > PROMPT_TOKEN_BUDGET:
+            break
+        history = candidate
         total_chars += turn_chars
+    return [system, *history]
+
+
+def stream_reply(messages: list[dict[str, str]]) -> Iterator[str]:
     payload = {
         "model": MODEL_NAME,
-        "messages": [{"role": "system", "content": SYSTEM_PROMPT}, *history],
-        "temperature": 0.6,
-        "top_p": 0.9,
+        "messages": compact_context(messages),
+        "temperature": 0.25,
+        "top_p": 0.85,
+        "dry_multiplier": 0.4,
         "repeat_penalty": 1.0,
         "max_tokens": MAX_OUTPUT_TOKENS,
         "stream": True,
@@ -148,6 +181,7 @@ with st.sidebar:
     if st.button("Sesli soruyu gönder", disabled=not st.session_state.voice_text.strip(), use_container_width=True):
         voice_question = st.session_state.voice_text.strip()
     st.caption("Ses tanıma: yerel Whisper · Sesli cevap: yerel eSpeak NG")
+    st.caption("Bağlam sıkıştırma etkin · Son soru korunur, eski turlar token sınırına göre çıkarılır.")
 
 for index, message in enumerate(st.session_state.messages):
     with st.chat_message(message["role"]):

@@ -69,6 +69,10 @@ docker compose up -d --no-build
 
 `http://EC2_PUBLIC_IPV4` ile aç. `docker compose logs -f model` komutunda ilk yüklemeyi takip et. `Ctrl+C` yalnızca günlük takibini kapatır, konteynerler çalışmayı sürdürür. SSH kapandığında sistem `restart: unless-stopped` ile çalışmaya devam eder.
 
+## Bağlam yönetimi ve doğruluk
+
+Allomaze, llama.cpp sohbet şablonunu ve modelin token sayacını kullanarak son soruyu korur, eski konuşma turlarını 1000 token bütçesi içinde tutar. Çıktı için ayrı alan bırakılır. Düşük sıcaklık ve DRY tekrar kontrolü gereksiz üretimi azaltır. Modelin yanıtları kesin doğruluk garantisi taşımaz.
+
 ## Bonus özellikleri
 
 1. Yerel Whisper base, iki dakikaya kadar ses dosyasından Türkçe metin çıkarır. Ses dosyasını yükle, **Sesi yazıya çevir** düğmesine bas, metni inceleyip **Sesli soruyu gönder** ile sohbete gönder. Mikrofon kaydı `localhost` veya HTTPS gerektiğinden düz `http://IP` üzerinden dosya yükleme kullanılabilir.
