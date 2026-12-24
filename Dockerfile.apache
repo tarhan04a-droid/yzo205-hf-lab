@@ -3,6 +3,10 @@ RUN sed -i \
     -e 's/^#LoadModule proxy_module /LoadModule proxy_module /' \
     -e 's/^#LoadModule proxy_http_module /LoadModule proxy_http_module /' \
     -e 's/^#LoadModule proxy_wstunnel_module /LoadModule proxy_wstunnel_module /' \
+    -e 's/^#LoadModule ssl_module /LoadModule ssl_module /' \
+    -e 's/^#LoadModule socache_shmcb_module /LoadModule socache_shmcb_module /' \
+    -e 's/^#LoadModule headers_module /LoadModule headers_module /' \
     /usr/local/apache2/conf/httpd.conf \
-    && printf '\nInclude conf/extra/yzo205.conf\n' >> /usr/local/apache2/conf/httpd.conf
+    && printf '\nInclude conf/extra/yzo205.conf\nIncludeOptional conf/extra/allomaze-https.conf\n' >> /usr/local/apache2/conf/httpd.conf
 COPY apache.conf /usr/local/apache2/conf/extra/yzo205.conf
+RUN mkdir -p /usr/local/apache2/acme/.well-known/acme-challenge

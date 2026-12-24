@@ -1,0 +1,7 @@
+services:
+  apache:
+    ports:
+      - '443:443'
+    volumes:
+      - /var/lib/allomaze/tls:/usr/local/apache2/tls:ro
+      - ./apache-https.conf:/usr/local/apache2/conf/extra/allomaze-https.conf:ro
