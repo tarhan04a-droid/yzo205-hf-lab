@@ -78,15 +78,20 @@ def choose_routes(question: str) -> tuple[str, ...]:
     return tuple(ranked[:2]) or ("genel",)
 
 
-def place_phrase(question: str) -> str | None:
-    """A named geographic feature must match as an expression, not just a namesake."""
-    if not set(words(question)).intersection(LOCATION_WORDS):
-        return None
+def named_place_phrase(question: str) -> str | None:
+    """Extract a geographic name and feature type from a question."""
     tokens = terms(question)
     for index, token in enumerate(tokens[1:], 1):
         if token in PLACE_TYPES and tokens[index - 1] not in PLACE_TYPES:
             return " ".join(tokens[index - 1:index + 1])
     return None
+
+
+def place_phrase(question: str) -> str | None:
+    """For location questions, require the named feature and abstain without it."""
+    if not set(words(question)).intersection(LOCATION_WORDS):
+        return None
+    return named_place_phrase(question)
 
 
 def clean_text(text: str) -> str:
@@ -155,7 +160,7 @@ def focused_passage(question: str, passage: Passage, max_words: int = 80) -> Pas
 
 
 def match_expression(question: str) -> str:
-    phrase = place_phrase(question)
+    phrase = named_place_phrase(question)
     if phrase:
         return f'"{phrase}"'
     tokens = list(dict.fromkeys(terms(question)))[:10]
@@ -170,6 +175,11 @@ def candidate_cost(title: str, text: str, bm25: float, route: str, question: str
     coverage = len(query.intersection(terms(f"{title} {text}"))) / max(1, len(query))
     ambiguity = 0.45 if "(" in title or "anlam ayrımı" in title.lower() else 0.0
     category_cost = 0.15 if route != "genel" and route_scores(f"{title} {text[:300]}")[route] == 0 else 0.0
+    name = named_place_phrase(question)
+    normalized_title = " ".join(terms(title))
+    if name and normalized_title != name:
+        # Prefer the named entity itself over a passing mention in another article.
+        ambiguity += 0.25 if normalized_title.startswith(name + " ") else 0.65
     return semantic_cost + (1 - coverage) * 0.5 + ambiguity + category_cost
 
 
@@ -201,7 +211,7 @@ def search(question: str, top_k: int = 2, documents: Iterable[Passage] = ()) -> 
 
     # Optional user-uploaded sources stay session-local, and participate in the same
     # ranking with conservative lexical relevance. They never modify the disk index.
-    phrase = place_phrase(question)
+    phrase = named_place_phrase(question)
     for document in documents:
         tokens = terms(document.source + " " + document.text)
         coverage = len(query.intersection(tokens))
