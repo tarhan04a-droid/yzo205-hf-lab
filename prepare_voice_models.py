@@ -6,12 +6,13 @@ import urllib.request
 from pathlib import Path
 
 VOX = "https://huggingface.co/ggml-org/VoxCPM2-GGUF/resolve/7ea3060b0878d56dc14325b24daadd18de7a943c"
-SENSE = "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07"
+BITIG = "https://huggingface.co/turkish-sa-asr/bitig-large-v1.0/resolve/6c33b0f0d82c4822eaf6ec9258ef37c494d85ec3"
 FILES = {
     "VoxCPM2-Q8_0.gguf": (VOX, 1565764064, "b09cd3afab454f23922632fd474aa0d5d667e128e8bf36e81e77ec7e71fac64b"),
     "mmproj-VoxCPM2-BF16.gguf": (VOX, 2007741504, "2d0be367461d11e12a8544487491936a8f1d61d70d5313bb25dd50a4693be2ee"),
-    "model.int8.onnx": (SENSE, 239233841, "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51"),
-    "tokens.txt": (SENSE, 315894, None),
+    "ggml/ggml-bitig-large-v1.0-q8_0.bin": (BITIG, 1656538283, "39da62fd3530095306696790571b999886d35da194ab567d0a1fd6abe2051713"),
+    "LICENSE": (BITIG, 11358, None),
+    "NOTICE": (BITIG, 595, None),
 }
 
 
@@ -24,14 +25,21 @@ def download(directory: Path) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     for filename, (base, size, checksum) in FILES.items():
         target = directory / filename
+        target.parent.mkdir(parents=True, exist_ok=True)
         if target.is_file() and target.stat().st_size == size and (not checksum or digest(target) == checksum):
             print(f"Already present: {filename}", flush=True)
             continue
         temporary = target.with_suffix(target.suffix + ".partial")
         print(f"Downloading {filename} ({size / 1e9:.2f} GB)", flush=True)
-        with urllib.request.urlopen(f"{base}/{filename}", timeout=120) as response, temporary.open("wb") as file:
-            while chunk := response.read(1024 * 1024):
-                file.write(chunk)
+        offset = temporary.stat().st_size if temporary.exists() else 0
+        if offset != size:
+            # Resume interrupted transfers; if the server ignores Range, restart safely.
+            request = urllib.request.Request(f"{base}/{filename}", headers={"Range": f"bytes={offset}-"} if 0 < offset < size else {})
+            with urllib.request.urlopen(request, timeout=120) as response:
+                append = offset > 0 and response.status == 206 and response.headers.get("Content-Range", "").startswith(f"bytes {offset}-")
+                with temporary.open("ab" if append else "wb") as file:
+                    while chunk := response.read(1024 * 1024):
+                        file.write(chunk)
         if temporary.stat().st_size != size or (checksum and digest(temporary) != checksum):
             raise ValueError(f"Size/checksum mismatch: {filename}")
         os.replace(temporary, target)

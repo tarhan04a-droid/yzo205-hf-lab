@@ -2,27 +2,36 @@
 import os
 import re
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
 MODEL_DIR = Path(os.environ.get("VOICE_MODEL_DIR", "/voice-models"))
 THREADS = int(os.environ.get("VOICE_THREADS", "2"))
 MAX_AUDIO_BYTES = 10 * 1024 * 1024
-WORKER = Path(__file__).with_name("voice_worker.py")
+BITIG_MODEL = MODEL_DIR / "ggml/ggml-bitig-large-v1.0-q8_0.bin"
 
 
-def transcribe(audio: bytes, language: str) -> str:
+def transcribe(audio: bytes) -> str:
+    """Decode Turkish with Bitig Q8 in a fresh native process."""
     if not audio or len(audio) > MAX_AUDIO_BYTES:
         raise ValueError("En fazla 10 MB boyutunda bir ses dosyası seç.")
     with tempfile.TemporaryDirectory(prefix="allomaze-stt-") as directory:
-        path = Path(directory) / "recording"
-        path.write_bytes(audio)
-        result = subprocess.run(
-            [sys.executable, str(WORKER), str(path), "--language", language],
-            capture_output=True, text=True, check=True, timeout=180,
+        recording = Path(directory) / "recording"
+        wav = Path(directory) / "speech.wav"
+        output = Path(directory) / "transcript"
+        recording.write_bytes(audio)
+        subprocess.run(
+            ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-i", str(recording),
+             "-t", "120", "-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", str(wav)],
+            check=True, timeout=30, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
         )
-        return result.stdout.strip()
+        subprocess.run(
+            ["/opt/whisper/whisper-cli", "-m", str(BITIG_MODEL), "-f", str(wav),
+             "-l", "tr", "-t", str(THREADS), "-nt", "-otxt", "-of", str(output),
+             "-bs", "5", "-ng"],
+            check=True, timeout=300, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        )
+        return output.with_suffix(".txt").read_text(encoding="utf-8").strip()
 
 
 def synthesize(text: str) -> bytes:

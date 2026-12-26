@@ -1,3 +1,15 @@
+# Build a standalone, CPU-only Turkish STT runner without PyTorch.
+FROM python:3.12-slim AS stt-build
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends build-essential cmake \
+    && rm -rf /var/lib/apt/lists/*
+ADD --checksum=sha256:7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445 https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.6.tar.gz /tmp/whisper.tar.gz
+RUN mkdir -p /src/whisper \
+    && tar -xzf /tmp/whisper.tar.gz -C /src/whisper --strip-components=1 \
+    && cmake -S /src/whisper -B /src/whisper/build -DCMAKE_BUILD_TYPE=Release \
+        -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DWHISPER_BUILD_TESTS=OFF \
+    && cmake --build /src/whisper/build --target whisper-cli -j 2
+
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -7,22 +19,21 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     STREAMLIT_BROWSER_GATHER_USAGE_STATS=false
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libgomp1 libstdc++6 libbrotli1 libzstd1 zlib1g \
+    && apt-get install -y --no-install-recommends ffmpeg libgomp1 libstdc++6 libbrotli1 libzstd1 zlib1g \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Package the multilingual recognition model with the web service.
-RUN HF_HUB_OFFLINE=0 python -c "from huggingface_hub import snapshot_download; snapshot_download(repo_id='Systran/faster-whisper-base', revision='ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66', local_dir='/opt/whisper-base', allow_patterns=['config.json','model.bin','tokenizer.json','vocabulary.txt','README.md'])"
+COPY --from=stt-build /src/whisper/build/bin/whisper-cli /opt/whisper/whisper-cli
 # CPU-only native VoxCPM2 runner, pinned and verified. The weights live on a volume.
 ADD --checksum=sha256:20bc773e5520fd593df1cd7f51d9845f4b7e565296fbda940db739727358ba83 https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-ubuntu-x64.tar.gz /tmp/llama.tar.gz
 RUN mkdir -p /opt/llama \
     && tar -xzf /tmp/llama.tar.gz -C /opt/llama --strip-components=1 \
     && rm /tmp/llama.tar.gz
 ENV LD_LIBRARY_PATH=/opt/llama
-COPY app.py rag.py voice.py voice_worker.py .
+COPY app.py rag.py voice.py .
 COPY knowledge/ knowledge/
 
 EXPOSE 8501

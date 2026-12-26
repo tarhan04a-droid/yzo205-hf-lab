@@ -75,7 +75,7 @@ Allomaze, llama.cpp sohbet şablonunu ve modelin token sayacını kullanarak son
 
 ## Bonus özellikleri
 
-1. SenseVoice Small INT8 ONNX, desteklenen beş dilde yerel STT sağlar. Türkçe SenseVoice modelinde bulunmadığından Türkçe giriş için Whisper base korunur. Dil seçimi yan paneldedir. Her ses kaydı ayrı bir süreçte çözülür ve süreç sonlandığında model belleği serbest kalır.
+1. Bitig Large 1.0 Q8, Türkçe konuşma tanıma için özel olarak eğitilmiş yerel STT modelidir. Native whisper.cpp CPU çalıştırıcısı kullanır. Her ses kaydı ayrı bir süreçte çözülür ve süreç sonlandığında model belleği serbest kalır.
 2. **Yanıtı sesli oku**, Türkçe de destekleyen VoxCPM2'nin Q8_0 GGUF ve BF16 akustik ağırlıklarını CPU'da kullanır. Her istek ayrı llama-tts sürecinde çalışır. 2 vCPU'da üretim süresi uzun olabilir. Ağırlıklar disk üzerinde kalır ve ses tanıma, ses sentezi ve Bilge üretimi arasında kilit ile eşzamanlı yüksek bellek kullanımı sınırlandırılır.
 3. Mikrofon HTTPS veya localhost üzerinden çalışır. HTTP üzerinden yüklenen ses dosyaları kullanılabilir.
 
@@ -111,6 +111,5 @@ docker compose up -d
 
 `WIKI_DB_PATH` konteyner içindeki indeks yoludur (varsayılan `/data/allomaze_wiki.db`). `WIKIPEDIA_DATA_DIR` ve `VOICE_DATA_DIR` sunucudaki salt okunur volume dizinlerini belirler. İndeks ve ağırlıklar Git veya Docker imajına dahil edilmez. Başlangıçta hazırlanan dosyalar haricinde çalışma zamanı internet gerektirmez.
 
-- [SenseVoice Small](https://huggingface.co/FunAudioLLM/SenseVoiceSmall) · FunASR Model License v1.1; [sherpa-onnx INT8 dönüştürmesi](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17).
+- [Bitig Large 1.0](https://huggingface.co/turkish-sa-asr/bitig-large-v1.0) · Apache 2.0, Q8 GGML; whisper.cpp v1.9.6. Makine tarafından üretilen transkriptler etiketlenir.
 - [VoxCPM2](https://huggingface.co/openbmb/VoxCPM2) · Apache 2.0; [ggml-org/VoxCPM2-GGUF](https://huggingface.co/ggml-org/VoxCPM2-GGUF), llama.cpp b13368 CPU.
-- Whisper base, Türkçe giriş için desteklenen yerel model olarak kullanılır.

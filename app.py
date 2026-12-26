@@ -38,6 +38,8 @@ if "voice_text" not in st.session_state:
     st.session_state.voice_text = ""
 if "rag_traces" not in st.session_state:
     st.session_state.rag_traces = {}
+if "voice_messages" not in st.session_state:
+    st.session_state.voice_messages = set()
 
 
 def prompt_token_count(messages: list[dict[str, str]]) -> int:
@@ -173,6 +175,7 @@ with st.sidebar:
     if st.button("Yeni sohbet", use_container_width=True):
         st.session_state.messages = []
         st.session_state.rag_traces = {}
+        st.session_state.voice_messages = set()
         st.session_state.pop("last_sources", None)
         st.session_state.pop("speech", None)
         st.session_state.voice_text = ""
@@ -204,16 +207,6 @@ with st.sidebar:
                     st.markdown(f"[Vikipedi makalesi]({passage.url})")
     st.divider()
     st.subheader("Sesli soru")
-    voice_language = st.selectbox(
-        "Konuşma dili",
-        ["tr", "auto", "en", "zh", "yue", "ja", "ko"],
-        format_func=lambda language: {
-            "tr": "Türkçe · Whisper", "auto": "Otomatik · SenseVoice Small",
-            "en": "İngilizce · SenseVoice Small", "zh": "Mandarin · SenseVoice Small",
-            "yue": "Kantonca · SenseVoice Small", "ja": "Japonca · SenseVoice Small",
-            "ko": "Korece · SenseVoice Small",
-        }[language],
-    )
     st.caption("Mikrofon HTTPS veya localhost gerektirebilir. HTTP adresinde ses dosyası yükleyebilirsin.")
     uploaded = st.file_uploader("Ses dosyası yükle", type=["wav", "mp3", "m4a", "ogg", "flac"])
     audio = uploaded
@@ -221,17 +214,17 @@ with st.sidebar:
         with st.spinner("Ses çözümleniyor…"):
             try:
                 with inference_lock():
-                    transcription = transcribe(audio.getvalue(), voice_language)
+                    transcription = transcribe(audio.getvalue())
                 st.session_state.voice_text = transcription
                 if not transcription:
                     st.warning("Anlaşılır konuşma bulunamadı. Tekrar deneyebilirsin.")
             except Exception:
                 LOGGER.exception("Audio file transcription failed")
                 st.error("Ses dosyası çözümlenemedi. Daha kısa veya farklı bir dosya dene.")
-    st.text_area("Algılanan soru", key="voice_text", height=100)
+    st.text_area("Algılanan soru (yapay zekâ ile oluşturuldu)", key="voice_text", height=100)
     if st.button("Sesli soruyu gönder", disabled=not st.session_state.voice_text.strip(), use_container_width=True):
         voice_question = st.session_state.voice_text.strip()
-    st.caption("Ses tanıma: SenseVoice Small / Türkçe Whisper · Sesli cevap: VoxCPM2")
+    st.caption("Ses tanıma: Bitig Large 1.0 Q8 · Sesli cevap: VoxCPM2")
     st.caption("Bağlam sıkıştırma etkin · Son soru korunur, eski turlar modelin gerçek bağlam kapasitesine göre çıkarılır.")
 
 for index, message in enumerate(st.session_state.messages):
@@ -240,6 +233,8 @@ for index, message in enumerate(st.session_state.messages):
             render_answer(index, message["content"], st.session_state.rag_traces.get(index, ""))
         else:
             st.markdown(message["content"])
+            if index in st.session_state.voice_messages:
+                st.caption("Yapay zekâ ile yazıya çevrildi · Bitig")
 
 submission = st.chat_input("Allomaze'e bir soru sor…", accept_audio=True, audio_sample_rate=16000)
 text_question = submission.text.strip() if submission else ""
@@ -247,7 +242,7 @@ if submission and submission.audio:
     with st.spinner("Ses çözümleniyor…"):
         try:
             with inference_lock():
-                spoken = transcribe(submission.audio.getvalue(), voice_language)
+                spoken = transcribe(submission.audio.getvalue())
             text_question = " ".join(part for part in (text_question, spoken) if part)
             if not spoken:
                 st.warning("Anlaşılır konuşma bulunamadı. Tekrar deneyebilirsin.")
@@ -259,6 +254,8 @@ if question:
     user_message = {"role": "user", "content": question}
     with st.chat_message("user"):
         st.markdown(question)
+        if (submission and submission.audio) or voice_question:
+            st.caption("Yapay zekâ ile yazıya çevrildi · Bitig")
     with st.chat_message("assistant"):
         try:
             with st.spinner("Yanıt hazırlanıyor…"):
@@ -277,6 +274,8 @@ if question:
         except (requests.RequestException, ValueError, RuntimeError) as error:
             st.error(f"Yanıt alınamadı: {error}")
         else:
+            if (submission and submission.audio) or voice_question:
+                st.session_state.voice_messages.add(len(st.session_state.messages))
             st.session_state.last_sources = evidence
             st.session_state.rag_traces[len(st.session_state.messages) + 1] = rag_result.breadcrumb(len(evidence))
             st.session_state.messages.extend([user_message, {"role": "assistant", "content": answer}])
