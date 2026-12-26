@@ -1,4 +1,4 @@
-"""Disk-based multi-route retrieval and uniform-cost ranking for Allomaze."""
+"""Disk-based multi-route retrieval and A* ranking for Allomaze."""
 from __future__ import annotations
 
 import hashlib
@@ -11,6 +11,7 @@ import unicodedata
 from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import dataclass
+from itertools import count
 from pathlib import Path
 from urllib.parse import quote
 
@@ -113,11 +114,13 @@ class SearchResult:
     titles: tuple[str, ...]
     elapsed_ms: float
     passages: list[Passage]
+    candidates: int = 0
+    expanded: int = 0
 
     def breadcrumb(self, used_count: int | None = None) -> str:
         route = " + ".join(LABELS[name] for name in self.routes)
         count = len(self.passages) if used_count is None else used_count
-        return f"[Rota: {route}] → [UCS: {count} parça · {self.elapsed_ms:.0f}ms]"
+        return f"[Rota: {route}] → [A*: {count} parça · {self.elapsed_ms:.0f}ms]"
 
 
 WIKI_DB_PATH = Path(os.environ.get("WIKI_DB_PATH", "/data/allomaze_wiki.db"))
@@ -217,20 +220,48 @@ def match_expression(question: str) -> str:
     return " OR ".join(f'"{token}"' for token in tokens)
 
 
-def candidate_cost(title: str, text: str, bm25: float, route: str, question: str) -> float:
-    """Every edge cost is non-negative; lower means better evidence."""
-    score = max(0.0, -bm25)
-    semantic_cost = 1 / (1 + score)
-    query = set(terms(question))
-    coverage = len(query.intersection(terms(f"{title} {text}"))) / max(1, len(query))
-    ambiguity = 0.45 if "(" in title or "anlam ayrımı" in title.lower() else 0.0
-    category_cost = 0.15 if route != "genel" and route_scores(f"{title} {text[:300]}")[route] == 0 else 0.0
-    name = named_place_phrase(question)
+@dataclass(frozen=True)
+class Candidate:
+    title: str
+    text: str
+    rank: float
+    route: str
+    url: str = ""
+    extra: bool = False
+
+
+def bm25_cost(rank: float) -> float:
+    return 1 / (1 + max(0.0, -rank))
+
+
+def title_penalty(title: str, name: str | None) -> float:
+    """A known non-negative lower bound for the remaining candidate cost."""
+    penalty = 0.45 if "(" in title or "anlam ayrımı" in title.lower() else 0.0
     normalized_title = " ".join(terms(title))
     if name and normalized_title != name:
-        # Prefer the named entity itself over a passing mention in another article.
-        ambiguity += 0.25 if normalized_title.startswith(name + " ") else 0.65
-    return semantic_cost + (1 - coverage) * 0.5 + ambiguity + category_cost
+        penalty += 0.25 if normalized_title.startswith(name + " ") else 0.65
+    return penalty
+
+
+def priority_cost(value: float, extra: bool) -> float:
+    # This monotone transformation preserves an admissible lower bound.
+    return max(0.0, value * 0.3 - 0.2) if extra else value
+
+
+def lower_bound(candidate: Candidate, name: str | None) -> float:
+    """A*: g is BM25 cost, h is the unavoidable title/ambiguity penalty."""
+    return priority_cost(bm25_cost(candidate.rank) + title_penalty(candidate.title, name), candidate.extra)
+
+
+def candidate_cost(candidate: Candidate, query: set[str], name: str | None) -> float | None:
+    """Finish evaluating the coverage and route penalties only when expanded."""
+    matched = len(query.intersection(terms(f"{candidate.title} {candidate.text}")))
+    if matched < min(2, len(query)):
+        return None
+    coverage_cost = (1 - matched / max(1, len(query))) * 0.5
+    category_cost = 0.15 if candidate.route != "genel" and route_scores(f"{candidate.title} {candidate.text[:300]}")[candidate.route] == 0 else 0.0
+    total = bm25_cost(candidate.rank) + title_penalty(candidate.title, name) + coverage_cost + category_cost
+    return priority_cost(total, candidate.extra)
 
 
 def search(question: str, top_k: int = 2, documents: Iterable[Passage] = ()) -> SearchResult:
@@ -238,22 +269,32 @@ def search(question: str, top_k: int = 2, documents: Iterable[Passage] = ()) -> 
     routes = choose_routes(question)
     match = match_expression(question)
     query = set(terms(question))
+    name = named_place_phrase(question)
     if not match or top_k <= 0:
         return SearchResult(routes, (), (time.perf_counter() - started) * 1000, [])
 
-    # The heap models root -> selected route -> article. The route edge is zero;
-    # candidate edges use non-negative costs, so popping gives uniform-cost order.
-    frontier: list[tuple[float, str, str, str, bool]] = []
+    # Each candidate has an admissible f=g+h score. Expansion computes the
+    # remaining non-negative penalties, then inserts a goal with h=0.
+    # The first k distinct goals popped are the minimum-cost retrieved articles.
+    frontier: list[tuple[float, int, int, Candidate]] = []
+    serial = count()
+    total = 0
+
+    def enqueue(candidate: Candidate) -> None:
+        nonlocal total
+        total += 1
+        heapq.heappush(frontier, (lower_bound(candidate, name), 1, next(serial), candidate))
+
     if WIKI_DB_PATH.is_file():
         with closing(sqlite3.connect(WIKI_DB_PATH.resolve().as_uri() + "?mode=ro", uri=True)) as db:
             db.execute("PRAGMA cache_size=-8192")
             has_extras = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='extra_records'").fetchone() is not None
             for route in routes:
-                # Fetch the ordinary FTS candidates plus the small set of matching
-                # custom records, even if a common query pushes them out of the top 32.
+                # SQLite's rank column uses the same BM25 weights but can return
+                # a limited ranked result set more efficiently than sorting bm25().
                 rows = db.execute(
-                    f"SELECT rowid,title,text,bm25({route},6.0,1.0) FROM {route} "
-                    f"WHERE {route} MATCH ? ORDER BY bm25({route},6.0,1.0) LIMIT 32",
+                    f"SELECT rowid,title,text,rank FROM {route} WHERE {route} MATCH ? "
+                    f"AND rank MATCH 'bm25(6.0,1.0)' ORDER BY rank LIMIT 32",
                     (match,),
                 ).fetchall()
                 extra_ids = set()
@@ -271,39 +312,37 @@ def search(question: str, top_k: int = 2, documents: Iterable[Passage] = ()) -> 
                     if rowid in processed:
                         continue
                     processed.add(rowid)
-                    if len(query.intersection(terms(f"{title} {text}"))) < min(2, len(query)):
-                        continue
                     extra = rowid in extra_ids
-                    cost = candidate_cost(title, text, rank, route, question)
-                    if extra:
-                        # The bonus remains non-negative and only applies to lexical matches.
-                        cost = max(0.0, cost * 0.3 - 0.2)
                     url = "" if extra else "https://tr.wikipedia.org/wiki/" + quote(title.replace(" ", "_"), safe="")
-                    heapq.heappush(frontier, (cost, title, text, url, extra))
+                    enqueue(Candidate(title, text, rank, route, url, extra))
 
-    # Optional user-uploaded sources stay session-local, and participate in the same
-    # ranking with conservative lexical relevance. They never modify the disk index.
-    phrase = named_place_phrase(question)
     for document in documents:
         tokens = terms(document.source + " " + document.text)
         coverage = len(query.intersection(tokens))
         if coverage < min(2, len(query)):
             continue
-        if phrase and f" {phrase} " not in " " + " ".join(tokens) + " ":
+        if name and f" {name} " not in " " + " ".join(tokens) + " ":
             continue
         if not set(routes).intersection(article_routes(document.source, document.text)):
             continue
-        cost = candidate_cost(document.source, document.text, -float(coverage), routes[0], question)
-        heapq.heappush(frontier, (cost, document.source, document.text, document.url, document.extra))
+        enqueue(Candidate(document.source, document.text, -float(coverage), routes[0], document.url, document.extra))
 
     selected: list[Passage] = []
     seen: set[str] = set()
+    expanded = 0
     while frontier and len(selected) < top_k:
-        _, title, text, url, extra = heapq.heappop(frontier)
-        key = title.casefold()
+        _, phase, _, candidate = heapq.heappop(frontier)
+        key = candidate.title.casefold()
         if key in seen:
             continue
+        if phase == 1:
+            expanded += 1
+            cost = candidate_cost(candidate, query, name)
+            if cost is not None:
+                heapq.heappush(frontier, (cost, 0, next(serial), candidate))
+            continue
         seen.add(key)
-        selected.append(Passage(title, clean_text(text), url, extra))
+        selected.append(Passage(candidate.title, clean_text(candidate.text), candidate.url, candidate.extra))
+
     return SearchResult(routes, tuple(item.source for item in selected),
-                        (time.perf_counter() - started) * 1000, selected)
+                        (time.perf_counter() - started) * 1000, selected, total, expanded)
