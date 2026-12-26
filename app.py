@@ -34,6 +34,7 @@ UI_DIR = Path(__file__).parent / "ui"
 USER_AVATAR = str(UI_DIR / "bottle.svg")
 BOT_AVATAR = str(UI_DIR / "map.svg")
 MAZE = (UI_DIR / "maze.html").read_text(encoding="utf-8")
+CHAT_MAZE = MAZE.replace('class="allomaze-loading"', 'class="allomaze-loading allomaze-loading-chat"')
 st.set_page_config(page_title="Allomaze | YZO 205", page_icon="🗺️", layout="centered")
 st.html("<style>" + (UI_DIR / "theme.css").read_text(encoding="utf-8") + "</style>")
 st.html((UI_DIR / "header.html").read_text(encoding="utf-8"))
@@ -290,7 +291,7 @@ for name, content in st.session_state.chat_documents.items():
     knowledge.extend(passages(name, content.decode("utf-8-sig")))
 
 if audio_recording:
-    loading_slot.html(MAZE)
+    loading_slot.html(CHAT_MAZE if submission else MAZE)
     try:
         with inference_lock():
             spoken = transcribe(audio_recording.getvalue())
@@ -315,7 +316,7 @@ if question:
         if audio_recording or voice_question:
             st.caption("Yapay zekâ ile yazıya çevrildi · Bitig")
     with st.chat_message("assistant", avatar=BOT_AVATAR):
-        loading_slot.html(MAZE)
+        loading_slot.html(CHAT_MAZE if submission else MAZE)
         answer = ""
         rag_result = None
         evidence = []
