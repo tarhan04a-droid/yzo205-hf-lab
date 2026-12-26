@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import quote
 
 ROUTES = ("cografya", "tarih", "bilim", "genel")
 LABELS = {"cografya": "coğrafya", "tarih": "tarih", "bilim": "bilim", "genel": "genel"}
@@ -96,6 +97,7 @@ def clean_text(text: str) -> str:
 class Passage:
     source: str
     text: str
+    url: str = ""
 
 
 @dataclass(frozen=True)
@@ -149,7 +151,7 @@ def focused_passage(question: str, passage: Passage, max_words: int = 80) -> Pas
         score += hit[start + max_words - 1] - hit[start - 1]
         if score > best_score:
             best_score, best_start = score, start
-    return Passage(passage.source, " ".join(tokens[best_start:best_start + max_words]))
+    return Passage(passage.source, " ".join(tokens[best_start:best_start + max_words]), passage.url)
 
 
 def match_expression(question: str) -> str:
@@ -181,7 +183,7 @@ def search(question: str, top_k: int = 2, documents: Iterable[Passage] = ()) -> 
 
     # The heap models root -> selected route -> article. The route edge is zero;
     # candidate edges use non-negative costs, so popping gives uniform-cost order.
-    frontier: list[tuple[float, str, str]] = []
+    frontier: list[tuple[float, str, str, str]] = []
     if WIKI_DB_PATH.is_file():
         with closing(sqlite3.connect(WIKI_DB_PATH.resolve().as_uri() + "?mode=ro", uri=True)) as db:
             db.execute("PRAGMA cache_size=-8192")
@@ -194,7 +196,8 @@ def search(question: str, top_k: int = 2, documents: Iterable[Passage] = ()) -> 
                     if len(query.intersection(terms(f"{title} {text}"))) < min(2, len(query)):
                         continue
                     cost = candidate_cost(title, text, rank, route, question)
-                    heapq.heappush(frontier, (cost, title, text))
+                    url = "https://tr.wikipedia.org/wiki/" + quote(title.replace(" ", "_"), safe="")
+                    heapq.heappush(frontier, (cost, title, text, url))
 
     # Optional user-uploaded sources stay session-local, and participate in the same
     # ranking with conservative lexical relevance. They never modify the disk index.
@@ -209,16 +212,16 @@ def search(question: str, top_k: int = 2, documents: Iterable[Passage] = ()) -> 
         if not set(routes).intersection(article_routes(document.source, document.text)):
             continue
         cost = candidate_cost(document.source, document.text, -float(coverage), routes[0], question)
-        heapq.heappush(frontier, (cost, document.source, document.text))
+        heapq.heappush(frontier, (cost, document.source, document.text, document.url))
 
     selected: list[Passage] = []
     seen: set[str] = set()
     while frontier and len(selected) < top_k:
-        _, title, text = heapq.heappop(frontier)
+        _, title, text, url = heapq.heappop(frontier)
         key = title.casefold()
         if key in seen:
             continue
         seen.add(key)
-        selected.append(Passage(title, clean_text(text)))
+        selected.append(Passage(title, clean_text(text), url))
     return SearchResult(routes, tuple(item.source for item in selected),
                         (time.perf_counter() - started) * 1000, selected)

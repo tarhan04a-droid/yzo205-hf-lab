@@ -194,12 +194,14 @@ with st.sidebar:
         remaining_bytes -= document.size
         knowledge.extend(passages(document.name, content))
     st.caption(f"{wikipedia_count():,} Vikipedi makalesi · {len(knowledge)} ek belge parçası")
-    st.caption("[Türkçe Vikipedi · 20231101.tr](https://huggingface.co/datasets/wikimedia/wikipedia) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)")
+    st.caption("[Türkçe Vikipedi · 20231101.tr](https://huggingface.co/datasets/wikimedia/wikipedia) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) · GFDL")
     last_sources = st.session_state.get("last_sources", [])
     if last_sources:
         with st.expander("Son sorgunun kullanılan belgeleri"):
             for passage in last_sources:
                 st.text(passage.source)
+                if passage.url:
+                    st.markdown(f"[Vikipedi makalesi]({passage.url})")
     st.divider()
     st.subheader("Sesli soru")
     voice_language = st.selectbox(
@@ -261,7 +263,7 @@ if question:
         try:
             with st.spinner("Yanıt hazırlanıyor…"):
                 rag_result = search(question, top_k=2, documents=knowledge)
-                evidence = [focused_passage(question, Passage(passage.source, f"{passage.source}: {passage.text}"))
+                evidence = [focused_passage(question, Passage(passage.source, f"{passage.source}: {passage.text}", passage.url))
                             for passage in rag_result.passages]
             if place_phrase(question) and not evidence:
                 answer = ("Bu yerin konumunu yerel bilgi kaynaklarımda doğrulayamadım. "
