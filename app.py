@@ -13,7 +13,7 @@ import requests
 import streamlit as st
 
 from rag import Passage, local_passages, passages, search, wikipedia_count, focused_passage, place_phrase, sync_extra_docs
-from voice import transcribe, synthesize
+from voice import EMOTIONS, transcribe, synthesize
 
 MODEL_ENDPOINT = os.environ.get("MODEL_ENDPOINT", "http://model:8080").rstrip("/")
 MODEL_NAME = os.environ.get("MODEL_NAME", "allomaze")
@@ -33,13 +33,14 @@ LOGGER = logging.getLogger(__name__)
 UI_DIR = Path(__file__).parent / "ui"
 USER_AVATAR = str(UI_DIR / "bottle.svg")
 BOT_AVATAR = str(UI_DIR / "map.svg")
-MAZE = (UI_DIR / "maze.html").read_text(encoding="utf-8")
-CHAT_MAZE = MAZE.replace('class="allomaze-loading"', 'class="allomaze-loading allomaze-loading-chat"')
 st.set_page_config(page_title="Allomaze | YZO 205", page_icon="🗺️", layout="centered")
 st.html("<style>" + (UI_DIR / "theme.css").read_text(encoding="utf-8") + "</style>")
 st.html((UI_DIR / "header.html").read_text(encoding="utf-8"))
 st.markdown("[Bilge ile geliştirilmiştir](https://bilge.gov.tr/license). Bağımsız öğrenci projesi.")
-loading_slot = st.empty()
+voice_busy = st.session_state.get("pending_voice") is not None
+voice_progress_slot = None
+if voice_busy:
+    st.html('<span class="allomaze-voice-lock" aria-hidden="true"></span>')
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
@@ -156,25 +157,33 @@ def inference_lock():
     return threading.Lock()
 
 
+def queue_speech(index: int, text: str) -> None:
+    st.session_state.pending_voice = (
+        index, text, st.session_state.get("voice_emotion", "Nötr"),
+        st.session_state.get("voice_intensity", 2),
+    )
+    st.session_state.pop("speech_error", None)
+
+
 def render_answer(index: int, text: str, trace: str = "") -> None:
+    global voice_progress_slot
     st.markdown(text)
     if trace:
         st.html(f'<span class="allomaze-trace">{html.escape(trace)}</span>')
-    play_now = st.button("Yanıtı sesli oku", key=f"speak_{index}")
-    if play_now:
-        try:
-            loading_slot.html(MAZE)
-            with inference_lock():
-                st.session_state.speech = (index, synthesize(text))
-        except (OSError, ValueError, subprocess.SubprocessError):
-            LOGGER.exception("VoxCPM2 synthesis failed")
-            st.error("Sesli yanıt üretilemedi.")
-        finally:
-            loading_slot.empty()
+    pending = st.session_state.get("pending_voice")
+    if pending and pending[0] == index:
+        voice_progress_slot = st.empty()
+        return
     speech = st.session_state.get("speech")
     if speech and speech[0] == index:
-        st.audio(speech[1], format="audio/wav", autoplay=play_now)
-        st.caption("Yapay zekâ ile üretilmiş ses · VoxCPM2")
+        autoplay = st.session_state.pop("speech_autoplay", None) == index
+        st.audio(speech[1], format="audio/wav", autoplay=autoplay)
+    if st.button("Tekrar oku" if speech and speech[0] == index else "Sesli oku",
+                 key=f"speak_{index}", disabled=voice_busy):
+        queue_speech(index, text)
+        st.rerun()
+    if st.session_state.get("speech_error") == index:
+        st.warning("Sesli yanıt üretilemedi. Tekrar deneyebilirsin.")
 
 
 @st.cache_resource(show_spinner=False)
@@ -191,64 +200,57 @@ except (OSError, ValueError, sqlite3.Error):
     extra_count = 0
     st.warning("Ek bilgi klasörü eşitlenemedi.")
 with st.sidebar:
-    st.header("Sohbet")
-    if st.button("Yeni sohbet", use_container_width=True):
+    st.header("Allomaze")
+    if st.button("＋ Yeni sohbet", use_container_width=True, disabled=voice_busy):
         st.session_state.messages = []
         st.session_state.rag_traces = {}
         st.session_state.voice_messages = set()
         st.session_state.chat_documents = {}
-        st.session_state.pop("last_sources", None)
-        st.session_state.pop("speech", None)
+        for key in ("last_sources", "speech", "speech_autoplay", "speech_error", "pending_voice"):
+            st.session_state.pop(key, None)
         st.session_state.voice_text = ""
         st.rerun()
-    st.divider()
-    st.subheader("Yerel bilgi kaynakları")
-    st.caption("Belgeler bu oturumda aranır. Web araması yapılmaz.")
-    files = st.file_uploader("Bilgi belgesi ekle", type=["txt", "md"], accept_multiple_files=True)
-    remaining_bytes = 512 * 1024
-    for document in files:
-        if document.size > remaining_bytes:
-            st.warning("Bilgi belgeleri toplamda 512 KB ile sınırlıdır.")
-            break
-        try:
-            content = document.getvalue().decode("utf-8-sig")
-        except UnicodeDecodeError:
-            st.warning(f"{document.name}: UTF-8 metin dosyası gerekli.")
-            continue
-        remaining_bytes -= document.size
-        knowledge.extend(passages(document.name, content))
-    st.caption(f"{wikipedia_count():,} Vikipedi makalesi · {extra_count} kalıcı ek belge")
-    st.caption("[Türkçe Vikipedi · 20231101.tr](https://huggingface.co/datasets/wikimedia/wikipedia) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) · GFDL")
-    last_sources = st.session_state.get("last_sources", [])
-    if last_sources:
-        with st.expander("Son sorgunun kullanılan belgeleri"):
-            for passage in last_sources:
-                st.text(passage.source + (" · ek belge" if passage.extra else ""))
-                if passage.url:
-                    st.markdown(f"[Vikipedi makalesi]({passage.url})")
-    st.divider()
-    st.subheader("Sesli soru")
-    st.caption("Mikrofon HTTPS veya localhost gerektirebilir. HTTP adresinde ses dosyası yükleyebilirsin.")
-    uploaded = st.file_uploader("Ses dosyası yükle", type=["wav", "mp3", "m4a", "ogg", "flac"])
-    audio = uploaded
-    if st.button("Sesi yazıya çevir", disabled=audio is None, use_container_width=True):
-        loading_slot.html(MAZE)
-        try:
-            with inference_lock():
-                transcription = transcribe(audio.getvalue())
-            st.session_state.voice_text = transcription
-            if not transcription:
-                st.warning("Anlaşılır konuşma bulunamadı. Tekrar deneyebilirsin.")
-        except Exception:
-            LOGGER.exception("Audio file transcription failed")
-            st.error("Ses dosyası çözümlenemedi. Daha kısa veya farklı bir dosya dene.")
-        finally:
-            loading_slot.empty()
-    st.text_area("Algılanan soru (yapay zekâ ile oluşturuldu)", key="voice_text", height=100)
-    if st.button("Sesli soruyu gönder", disabled=not st.session_state.voice_text.strip(), use_container_width=True):
-        voice_question = st.session_state.voice_text.strip()
-    st.caption("Ses tanıma: Bitig Large 1.0 Q8 · Sesli cevap: VoxCPM2")
-    st.caption("Bağlam sıkıştırma etkin · Son soru korunur, eski turlar modelin gerçek bağlam kapasitesine göre çıkarılır.")
+    st.subheader("Seslendirme")
+    st.toggle("Otomatik seslendir", value=True, key="auto_voice", disabled=voice_busy)
+    st.select_slider("Duygu", options=list(EMOTIONS), value="Nötr",
+                     key="voice_emotion", disabled=voice_busy)
+    st.slider("Yoğunluk", 1, 3, 2, key="voice_intensity", disabled=voice_busy)
+    st.caption("VoxCPM2 · Türkçe seslendirme")
+    with st.expander("Bilgi kaynakları"):
+        files = st.file_uploader("Bilgi belgesi ekle", type=["txt", "md"],
+                                 accept_multiple_files=True, disabled=voice_busy)
+        remaining_bytes = 512 * 1024
+        for document in files:
+            if document.size > remaining_bytes:
+                st.warning("Bilgi belgeleri toplamda 512 KB ile sınırlıdır.")
+                break
+            try:
+                content = document.getvalue().decode("utf-8-sig")
+            except UnicodeDecodeError:
+                st.warning(f"{document.name}: UTF-8 metin dosyası gerekli.")
+                continue
+            remaining_bytes -= document.size
+            knowledge.extend(passages(document.name, content))
+        st.caption(f"{wikipedia_count():,} Vikipedi makalesi · {extra_count} kalıcı ek belge")
+        st.caption("[Türkçe Vikipedi · 20231101.tr](https://huggingface.co/datasets/wikimedia/wikipedia) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) · GFDL")
+    with st.expander("Ses dosyası"):
+        audio = st.file_uploader("Ses dosyası yükle", type=["wav", "mp3", "m4a", "ogg", "flac"],
+                                 disabled=voice_busy)
+        if st.button("Sesi yazıya çevir", disabled=voice_busy or audio is None, use_container_width=True):
+            try:
+                with inference_lock():
+                    st.session_state.voice_text = transcribe(audio.getvalue())
+                if not st.session_state.voice_text:
+                    st.warning("Anlaşılır konuşma bulunamadı. Tekrar deneyebilirsin.")
+            except Exception:
+                LOGGER.exception("Audio file transcription failed")
+                st.error("Ses dosyası çözümlenemedi. Daha kısa veya farklı bir dosya dene.")
+        st.text_area("Algılanan soru", key="voice_text", height=100, disabled=voice_busy)
+        if st.button("Sesli soruyu gönder", disabled=voice_busy or not st.session_state.voice_text.strip(),
+                     use_container_width=True):
+            voice_question = st.session_state.voice_text.strip()
+        st.caption("Bitig Large 1.0 Q8 · Türkçe ses tanıma")
+    st.caption("16K bağlam · Yerel A* RAG")
 
 for index, message in enumerate(st.session_state.messages):
     with st.chat_message(message["role"], avatar=BOT_AVATAR if message["role"] == "assistant" else USER_AVATAR):
@@ -260,10 +262,37 @@ for index, message in enumerate(st.session_state.messages):
                 st.caption("Yapay zekâ ile yazıya çevrildi · Bitig")
 
 submission = st.chat_input(
-    "Allomaze'e bir soru sor…", accept_audio=True, audio_sample_rate=16000,
+    "Ses üretiliyor…" if voice_busy else "Allomaze'e bir soru sor…", accept_audio=True, audio_sample_rate=16000,
     accept_file="multiple", file_type=["txt", "md", "wav", "mp3", "m4a", "ogg", "flac"],
-    submit_mode="stop", key="allomaze_chat",
+    submit_mode="disable" if voice_busy else "stop", disabled=voice_busy, key="allomaze_chat",
 )
+if voice_busy:
+    index, text, emotion, intensity = st.session_state.pending_voice
+    status = voice_progress_slot if voice_progress_slot is not None else st.empty()
+
+    def show_voice_progress(fraction: float | None, label: str) -> None:
+        bar = '<div class="allomaze-voice-fill indeterminate"></div>' if fraction is None else (
+            f'<div class="allomaze-voice-fill" style="width:{fraction * 100:.1f}%"></div>'
+        )
+        status.html(
+            f'<div class="allomaze-voice-progress" role="status">'
+            f'<span>{html.escape(label)} · {html.escape(emotion)}</span>'
+            f'<div class="allomaze-voice-track">{bar}</div></div>'
+        )
+
+    try:
+        show_voice_progress(None, "Ses sırası bekleniyor")
+        with inference_lock():
+            audio = synthesize(text, emotion, intensity, show_voice_progress)
+        st.session_state.speech = (index, audio)
+        st.session_state.speech_autoplay = index
+    except (OSError, ValueError, subprocess.SubprocessError):
+        LOGGER.exception("VoxCPM2 synthesis failed")
+        st.session_state.speech_error = index
+    finally:
+        st.session_state.pop("pending_voice", None)
+    st.rerun()
+
 text_question = submission.text.strip() if submission else ""
 audio_recording = submission.audio if submission else None
 if submission:
@@ -291,7 +320,6 @@ for name, content in st.session_state.chat_documents.items():
     knowledge.extend(passages(name, content.decode("utf-8-sig")))
 
 if audio_recording:
-    loading_slot.html(CHAT_MAZE if submission else MAZE)
     try:
         with inference_lock():
             spoken = transcribe(audio_recording.getvalue())
@@ -301,8 +329,6 @@ if audio_recording:
     except Exception:
         LOGGER.exception("Chat audio transcription failed")
         st.error("Ses kaydı çözümlenemedi. Daha kısa bir kayıt dene.")
-    finally:
-        loading_slot.empty()
 question = (text_question or voice_question or "").strip()
 if question:
     user_message = {"role": "user", "content": question}
@@ -316,7 +342,6 @@ if question:
         if audio_recording or voice_question:
             st.caption("Yapay zekâ ile yazıya çevrildi · Bitig")
     with st.chat_message("assistant", avatar=BOT_AVATAR):
-        loading_slot.html(CHAT_MAZE if submission else MAZE)
         answer = ""
         rag_result = None
         evidence = []
@@ -353,6 +378,7 @@ if question:
             st.session_state.last_sources = evidence
             if rag_result:
                 st.session_state.rag_traces[user_index + 1] = rag_result.breadcrumb(len(evidence))
-            loading_slot.empty()
         if completed:
+            if st.session_state.get("auto_voice", True):
+                queue_speech(user_index + 1, answer)
             st.rerun()

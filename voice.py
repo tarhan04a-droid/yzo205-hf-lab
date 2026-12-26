@@ -4,6 +4,8 @@ import os
 import re
 import subprocess
 import tempfile
+import time
+from collections.abc import Callable
 import wave
 from pathlib import Path
 
@@ -43,7 +45,17 @@ def transcribe(audio: bytes) -> str:
         return output.with_suffix(".txt").read_text(encoding="utf-8").strip()
 
 
-def synthesize(text: str) -> bytes:
+EMOTIONS = {
+    "Üzgün": "soft, sad and restrained narrator",
+    "Sakin": "calm, soothing narrator",
+    "Nötr": "natural, balanced narrator",
+    "Neşeli": "warm, cheerful narrator",
+    "Heyecanlı": "energetic, enthusiastic narrator",
+}
+
+
+def synthesize(text: str, emotion: str = "Nötr", intensity: int = 2,
+               progress: Callable[[float | None, str], None] | None = None) -> bytes:
     """Run native VoxCPM2 GGUF inference; exiting frees the weights and buffers."""
     plain_text = re.sub(r"[`*_#]", "", text).strip()[:3000]
     if not plain_text:
@@ -51,13 +63,43 @@ def synthesize(text: str) -> bytes:
     with tempfile.TemporaryDirectory(prefix="allomaze-tts-") as directory:
         output = Path(directory) / "speech.wav"
         prompt = Path(directory) / "text.txt"
-        prompt.write_text("(A calm, clear narrator)" + plain_text, encoding="utf-8")
-        subprocess.run(
-            ["/opt/llama/llama-tts", "-m", str(MODEL_DIR / "VoxCPM2-Q8_0.gguf"),
+        tone = EMOTIONS.get(emotion, EMOTIONS["Nötr"])
+        strength = {1: "subtle", 2: "natural", 3: "expressive"}.get(intensity, "natural")
+        prompt.write_text(f"({tone}; {strength} emotion; clear Turkish pronunciation)" + plain_text, encoding="utf-8")
+        command = ["/opt/llama/llama-tts", "-m", str(MODEL_DIR / "VoxCPM2-Q8_0.gguf"),
              "-mm", str(MODEL_DIR / "mmproj-VoxCPM2-BF16.gguf"), "-f", str(prompt),
              "-t", str(THREADS), "-tb", str(THREADS), "-ngl", "0", "--no-mmproj-offload",
              "-c", str(min(2048, max(512, len(plain_text) * 2))), "-fa", "on",
-             "-n", "768", "--output", str(output)],
-            check=True, timeout=900, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-        )
-        return output.read_bytes()
+             "-n", "768", "--output", str(output)]
+        # The native engine reports generated frames, but the final duration is
+        # unknown until decoding ends. The bar is an estimate, capped at 90%.
+        expected_frames = max(8, math.ceil(len(plain_text.split()) * 6.25 / 2.5))
+        log_path = Path(directory) / "tts.log"
+        if progress:
+            progress(None, "Ses modeli yükleniyor")
+        with log_path.open("wb") as log, log_path.open("r", encoding="utf-8", errors="replace") as reader:
+            with subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=log) as process:
+                deadline = time.monotonic() + 900
+                reported = 0
+                try:
+                    while process.poll() is None:
+                        if time.monotonic() > deadline:
+                            raise subprocess.TimeoutExpired(command, 900)
+                        updates = reader.read()
+                        frames = re.findall(r"frames generated: (\d+)", updates)
+                        if frames and int(frames[-1]) > reported:
+                            reported = int(frames[-1])
+                            if progress:
+                                fraction = min(0.90, 0.1 + 0.8 * reported / expected_frames)
+                                progress(fraction, f"Ses üretiliyor · {reported} ses karesi")
+                        time.sleep(0.3)
+                    if process.returncode:
+                        raise subprocess.CalledProcessError(process.returncode, command, stderr=log_path.read_bytes())
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+                        process.wait()
+        audio = output.read_bytes()
+        if progress:
+            progress(1.0, "Ses hazır")
+        return audio

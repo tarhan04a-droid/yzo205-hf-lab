@@ -39,3 +39,34 @@
 
 /* Native Stop takes the compose button out of running mode immediately. */
 body:not(:has([data-testid="stChatInputStopButton"])) .allomaze-loading-chat{display:none}
+
+/* Keep Streamlit's real status controls; replace only the animated icon. */
+[data-testid="stStatusWidgetRunningIcon"] {
+  position:relative!important;width:32px!important;height:32px!important;
+  background:#45351F url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none'%3E%3Cpath d='M2 2H30V30H2V12M2 8H12V17H21V25H30M7 2V8M17 2V11H25V20M2 22H12V30M17 22V29' stroke='%23E8A838' stroke-width='1.8' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat;
+  border:1px solid #9B692F;border-radius:6px;flex:none;
+}
+[data-testid="stStatusWidgetRunningIcon"] > * {visibility:hidden!important}
+[data-testid="stStatusWidgetRunningIcon"]::after {
+  content:"";position:absolute;left:0;top:0;width:6px;height:6px;border-radius:50%;
+  background:var(--seal-active);border:1px solid #F5C574;
+  offset-path:path("M 3 8 H 12 V 17 H 21 V 25 H 29");
+  animation:maze-walk 2.6s ease-in-out infinite alternate;
+}
+[data-testid="stSidebar"] [data-testid="stVerticalBlock"] {gap:.8rem}
+[data-testid="stSidebar"] [data-testid="stExpander"] {border:1px solid #654A2C;border-radius:9px}
+[data-testid="stSidebar"] h2 {color:#F4D59A;font-size:1.1rem}
+.allomaze-voice-progress {padding:.7rem .8rem;background:#211B15;border:1px solid #654A2C;border-radius:8px;color:var(--muted);font-size:.82rem}
+.allomaze-voice-track {position:relative;height:7px;margin-top:8px;background:#443322;border-radius:6px;overflow:hidden}
+.allomaze-voice-fill {height:100%;background:linear-gradient(90deg,var(--seal-active),var(--gold));border-radius:6px;transition:width .3s ease}
+.allomaze-voice-fill.indeterminate {width:32%;animation:voice-loading 1.5s ease-in-out infinite alternate}
+@keyframes voice-loading {to{transform:translateX(210%)}}
+body:has(.allomaze-voice-lock) [data-testid="stChatInput"] {position:relative;overflow:visible!important}
+body:has(.allomaze-voice-lock) [data-testid="stChatInputSubmitButton"] {pointer-events:auto!important;cursor:not-allowed!important;background:#674A36!important}
+body:has(.allomaze-voice-lock) [data-testid="stChatInput"]:has([data-testid="stChatInputSubmitButton"]:hover)::after {
+  content:"Ses üretiliyor";position:absolute;right:8px;bottom:calc(100% + 7px);z-index:100;
+  background:#211B15;color:var(--ink);border:1px solid #79572E;border-radius:6px;padding:5px 10px;font-size:.8rem;
+}
+@media(prefers-reduced-motion:reduce) {
+  [data-testid="stStatusWidgetRunningIcon"]::after,.allomaze-voice-fill.indeterminate {animation:none}
+}
