@@ -8,16 +8,45 @@ import time
 import wave
 from collections.abc import Callable
 from pathlib import Path
+from functools import lru_cache
+
+from langid.langid import LanguageIdentifier, model
 
 MODEL_DIR = Path(os.environ.get("VOICE_MODEL_DIR", "/voice-models"))
 THREADS = int(os.environ.get("VOICE_THREADS", "2"))
 MAX_AUDIO_BYTES = 10 * 1024 * 1024
 BITIG_MODEL = MODEL_DIR / "ggml/ggml-bitig-large-v1.0-q8_0.bin"
 VOICE_REFERENCE = Path(__file__).parent / "ui" / "voice-reference.wav"
+WHISPER_SMALL_MODEL = MODEL_DIR / "ggml/ggml-small-q5_1.bin"
 
 
-def transcribe(audio: bytes) -> str:
-    """Decode Turkish with Bitig Q8 in a fresh native process."""
+@lru_cache(maxsize=1)
+def language_identifier():
+    identifier = LanguageIdentifier.from_modelstring(model, norm_probs=True)
+    identifier.set_languages(["tr", "en"])
+    return identifier
+
+
+def detect_language(text: str, fallback: str = "tr") -> str:
+    """Distinguish English and Turkish; numbers inherit the conversation language."""
+    tokens = re.findall(r"[^\W\d_]+", text.casefold())
+    if not tokens:
+        return fallback
+    if any(word in {"kimdir", "nedir", "nerede", "nerde", "kaçtır", "kactir", "nedir"} for word in tokens):
+        return "tr"
+    if tokens[0] in {"hello", "hi", "what", "where", "when", "why", "how", "who", "please", "calculate", "compute", "thanks", "thank", "good", "yes", "no", "tell", "could", "can", "would", "describe", "explain", "the", "is", "are", "do", "does", "did", "give", "which"}:
+        return "en"
+    if tokens[0] in {"merhaba", "selam", "lütfen", "lutfen", "evet", "hayir", "tamam", "tesekkur", "nedir", "hesapla", "nasil"}:
+        return "tr"
+    if any(char in text.casefold() for char in "çğıöşü"):
+        return "tr"
+    language, probability = language_identifier().classify(text)
+    return language if probability >= 0.65 else fallback
+
+
+def transcribe_with_language(audio: bytes) -> tuple[str, str]:
+    """Detect the recording language, then use the appropriate local STT model."""
+
     if not audio or len(audio) > MAX_AUDIO_BYTES:
         raise ValueError("En fazla 10 MB boyutunda bir ses dosyası seç.")
     with tempfile.TemporaryDirectory(prefix="allomaze-stt-") as directory:
@@ -33,17 +62,32 @@ def transcribe(audio: bytes) -> str:
         with wave.open(str(wav), "rb") as converted:
             duration = converted.getnframes() / converted.getframerate()
         if duration < 0.1:
-            return ""
+            return "", "tr"
         # Whisper's default encoder covers 30 seconds. A short recording needs
         # substantially fewer frames, plus two seconds of silence margin.
         audio_context = min(1500, max(256, math.ceil((duration + 2) * 50)))
+        common = ["/opt/whisper/whisper-cli", "-f", str(wav),
+                  "-t", str(THREADS), "-ac", str(audio_context), "-ng"]
+        detection = subprocess.run(
+            [*common, "-m", str(WHISPER_SMALL_MODEL), "-l", "auto", "-dl"],
+            check=True, timeout=120, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        log = (detection.stdout + detection.stderr).decode("utf-8", errors="replace")
+        match = re.search(r"auto-detected language: ([a-z]+)", log)
+        if not match or match.group(1) not in {"tr", "en"}:
+            raise ValueError("Yalnızca Türkçe ve İngilizce ses kayıtları destekleniyor.")
+        language = match.group(1)
+        speech_model = BITIG_MODEL if language == "tr" else WHISPER_SMALL_MODEL
         subprocess.run(
-            ["/opt/whisper/whisper-cli", "-m", str(BITIG_MODEL), "-f", str(wav),
-             "-l", "tr", "-t", str(THREADS), "-nt", "-otxt", "-of", str(output),
-             "-bs", "5", "-ac", str(audio_context), "-ng"],
+            [*common, "-m", str(speech_model), "-l", language, "-nt", "-otxt",
+             "-of", str(output), "-bs", "5"],
             check=True, timeout=300, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
         )
-        return output.with_suffix(".txt").read_text(encoding="utf-8").strip()
+        return output.with_suffix(".txt").read_text(encoding="utf-8").strip(), language
+
+
+def transcribe(audio: bytes) -> str:
+    return transcribe_with_language(audio)[0]
 
 
 EMOTIONS = {
@@ -60,24 +104,27 @@ def choose_emotion(question: str, answer: str) -> tuple[str, int]:
     """Choose a gentle delivery from the conversation without another model call."""
     query = question.casefold().strip()
     reply = answer.casefold()
-    if re.search(r"\b(üzgün|üzüldüm|kaybettim|vefat|yas|başın sağ olsun)\b", query + " " + reply):
+    if re.search(r"\b(üzgün|üzüldüm|kaybettim|vefat|yas|başın sağ olsun|sad|grief|lost|sorry for your loss)\b", query + " " + reply):
         return "Üzgün", 1
-    if re.search(r"\b(korkuyorum|endişeliyim|panik|yardım edin)\b", query):
+    if re.search(r"\b(korkuyorum|endişeliyim|panik|yardım edin|afraid|anxious|panic)\b", query):
         return "Sakin", 1
     if re.fullmatch(r"[0-9]{1,2}\s*[+−*/×÷-]\s*[0-9]{1,2}(?:\s*(?:=|kaç|kaçtır|nedir))?[?=.! ]*", query):
         return "Şakacı", 2
-    if re.search(r"\b(şaka|espri|komik|fıkra)\b", query):
+    if re.search(r"\b(şaka|espri|komik|fıkra|joke|funny)\b", query):
         return "Şakacı", 2
-    if re.search(r"\b(tebrik|başardım|harika|müjde|kazandım)\b", query + " " + reply):
+    if re.search(r"\b(tebrik|başardım|harika|müjde|kazandım|congratulations|great|wonderful|excited)\b", query + " " + reply):
         return "Heyecanlı", 2
-    if re.search(r"\b(merhaba|selam|teşekkürler|günaydın)\b", query):
+    if re.search(r"\b(merhaba|selam|teşekkürler|günaydın|hello|hi|thanks|good morning)\b", query):
         return "Neşeli", 1
     return "Nötr", 2
 
 
 def synthesize(text: str, emotion: str = "Nötr", intensity: int = 2,
-               progress: Callable[[float | None, str], None] | None = None) -> bytes:
+               progress: Callable[[float | None, str], None] | None = None,
+               *, language: str = "tr") -> bytes:
     """Run native VoxCPM2 GGUF inference; exiting frees the weights and buffers."""
+    if language not in {"tr", "en"}:
+        raise ValueError("Yalnızca Türkçe ve İngilizce seslendirme destekleniyor.")
     plain_text = re.sub(r"[`*_#]", "", text).strip()[:3000]
     # An equation already appears in the chat. Speak the result alone for
     # simple arithmetic instead of spending audio frames repeating the question.
@@ -86,8 +133,12 @@ def synthesize(text: str, emotion: str = "Nötr", intensity: int = 2,
         plain_text = equation.group(1)
     short_number = len(plain_text) == 1 and plain_text.isascii() and plain_text.isdigit()
     if short_number:
-        spoken_number = ("sıfır", "bir", "iki", "üç", "dört", "beş", "altı", "yedi", "sekiz", "dokuz")[int(plain_text)]
-        plain_text = f"Cevap {spoken_number}."
+        if language == "en":
+            spoken_number = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")[int(plain_text)]
+            plain_text = f"Answer: {spoken_number}."
+        else:
+            spoken_number = ("sıfır", "bir", "iki", "üç", "dört", "beş", "altı", "yedi", "sekiz", "dokuz")[int(plain_text)]
+            plain_text = f"Cevap {spoken_number}."
     if not plain_text:
         raise ValueError("Seslendirilecek metin bulunamadı.")
     with tempfile.TemporaryDirectory(prefix="allomaze-tts-") as directory:
@@ -100,7 +151,7 @@ def synthesize(text: str, emotion: str = "Nötr", intensity: int = 2,
         delivery = tone if short_number else f"{strength} {tone}"
         prompt.write_text(f"({delivery})" + plain_text, encoding="utf-8")
         # Bound runaway repetition on tiny inputs without cutting normal speech.
-        max_frames = 14 if short_number else min(768, max(20, math.ceil(len(plain_text) * 6.25 / 7) + 20))
+        max_frames = (18 if language == "en" else 14) if short_number else min(768, max(20, math.ceil(len(plain_text) * 6.25 / 7) + 20))
         command = ["/opt/llama/llama-tts", "-m", str(MODEL_DIR / "VoxCPM2-Q8_0.gguf"),
              "-mm", str(MODEL_DIR / "mmproj-VoxCPM2-BF16.gguf"), "-f", str(prompt),
              "-t", str(THREADS), "-tb", str(THREADS), "-ngl", "0", "--no-mmproj-offload", "--no-repack",

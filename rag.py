@@ -1,6 +1,7 @@
 """Disk-based multi-route retrieval and A* ranking for Allomaze."""
 from __future__ import annotations
 
+import ast
 import hashlib
 import heapq
 import os
@@ -12,6 +13,8 @@ from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import dataclass, replace
 from itertools import count
+from fractions import Fraction
+from decimal import Decimal, localcontext
 from pathlib import Path
 from urllib.parse import quote
 
@@ -354,18 +357,73 @@ def candidate_cost(candidate: Candidate, query: set[str], name: str | None) -> f
     return priority_cost(total, candidate.extra)
 
 
-# Match only complete arithmetic questions. A factual question containing a
-# number (for example, a year or population) still uses the regular router.
-ARITHMETIC_QUERY = re.compile(
-    r"\s*[-+−]?\s*[0-9]{1,8}(?:\s*[+\-−*/×÷]\s*[-+−]?\s*[0-9]{1,8})+"
-    r"\s*(?:=\s*|(?:kaç(?:tır)?|nedir|ne eder)\s*)?[?.!]?\s*",
-    re.IGNORECASE,
-)
+# Arithmetic is evaluated locally using a bounded AST. The allowlist excludes
+# names, function calls, attributes and executable code.
+def arithmetic_expression(question: str) -> str | None:
+    expression = question.strip().casefold()
+    expression = re.sub(r"^(?:what is|what's|how much is|calculate|compute|hesapla)\s+", "", expression)
+    expression = re.sub(r"\s*(?:kaç(?:tır)?|nedir|ne eder|equals)\s*[?.!]*$", "", expression)
+    expression = expression.rstrip(" ?!=.")
+    expression = expression.translate(str.maketrans("×÷−", "*/-"))
+    if not expression or len(expression) > 128:
+        return None
+    if not re.fullmatch(r"[0-9+*/().\s-]+", expression) or "**" in expression or "//" in expression:
+        return None
+    if not re.search(r"[+*/-]", expression[1:]):
+        return None
+    if any(len(number.replace(".", "")) > 8 for number in re.findall(r"\d+(?:\.\d+)?", expression)):
+        return None
+    # Treat a number with leading zeroes as ordinary decimal notation.
+    expression = re.sub(r"(?<![\d.])0+(?=\d)", "", expression)
+    try:
+        ast.parse(expression, mode="eval")
+    except SyntaxError:
+        return None
+    return expression
+
+
+def calculate_arithmetic(expression: str) -> str:
+    """Return the exact result when possible, without calling the language model."""
+    def evaluate(node: ast.AST) -> Fraction:
+        if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+            return Fraction(ast.get_source_segment(expression, node))
+        if isinstance(node, ast.UnaryOp):
+            value = evaluate(node.operand)
+            if isinstance(node.op, ast.UAdd):
+                return value
+            if isinstance(node.op, ast.USub):
+                return -value
+        if isinstance(node, ast.BinOp):
+            left, right = evaluate(node.left), evaluate(node.right)
+            if isinstance(node.op, ast.Add):
+                return left + right
+            if isinstance(node.op, ast.Sub):
+                return left - right
+            if isinstance(node.op, ast.Mult):
+                return left * right
+            if isinstance(node.op, ast.Div):
+                return left / right
+        raise ValueError("Unsupported arithmetic operation")
+
+    result = evaluate(ast.parse(expression, mode="eval").body)
+    if result.denominator == 1:
+        return str(result.numerator)
+    denominator = result.denominator
+    for factor in (2, 5):
+        while denominator % factor == 0:
+            denominator //= factor
+    with localcontext() as context:
+        context.prec = max(40, len(str(abs(result.numerator))) + 30)
+        decimal = Decimal(result.numerator) / Decimal(result.denominator)
+        if denominator == 1:
+            return format(decimal, "f")
+        approximate = format(decimal, ".12f").rstrip("0").rstrip(".")
+    return f"{result.numerator}/{result.denominator} ≈ {approximate}"
 
 
 def search(question: str, top_k: int = 2, documents: Iterable[Passage] = ()) -> SearchResult:
     started = time.perf_counter()
-    if ARITHMETIC_QUERY.fullmatch(question):
+    if arithmetic_expression(question) is not None:
         return SearchResult((), (), 0.0, [])
     documents = tuple(documents)
     old_name = old_name_phrase(question)
