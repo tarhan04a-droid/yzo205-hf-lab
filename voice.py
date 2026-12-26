@@ -50,8 +50,28 @@ EMOTIONS = {
     "Sakin": "calm, soothing narrator",
     "Nötr": "natural, balanced narrator",
     "Neşeli": "warm, cheerful narrator",
+    "Şakacı": "playful, lightly teasing, friendly narrator",
     "Heyecanlı": "energetic, enthusiastic narrator",
 }
+
+
+def choose_emotion(question: str, answer: str) -> tuple[str, int]:
+    """Choose a gentle delivery from the conversation without another model call."""
+    query = question.casefold().strip()
+    reply = answer.casefold()
+    if re.search(r"\b(üzgün|üzüldüm|kaybettim|vefat|yas|başın sağ olsun)\b", query + " " + reply):
+        return "Üzgün", 1
+    if re.search(r"\b(korkuyorum|endişeliyim|panik|yardım edin)\b", query):
+        return "Sakin", 1
+    if re.fullmatch(r"[0-9]{1,2}\s*[+−*/×÷-]\s*[0-9]{1,2}(?:\s*(?:=|kaç|kaçtır|nedir))?[?=.! ]*", query):
+        return "Şakacı", 2
+    if re.search(r"\b(şaka|espri|komik|fıkra)\b", query):
+        return "Şakacı", 2
+    if re.search(r"\b(tebrik|başardım|harika|müjde|kazandım)\b", query + " " + reply):
+        return "Heyecanlı", 2
+    if re.search(r"\b(merhaba|selam|teşekkürler|günaydın)\b", query):
+        return "Neşeli", 1
+    return "Nötr", 2
 
 
 def synthesize(text: str, emotion: str = "Nötr", intensity: int = 2,

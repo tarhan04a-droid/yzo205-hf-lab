@@ -5,6 +5,7 @@ import os
 import subprocess
 import sqlite3
 import threading
+import time
 from contextlib import closing
 from collections.abc import Iterator
 from pathlib import Path
@@ -13,7 +14,7 @@ import requests
 import streamlit as st
 
 from rag import Passage, local_passages, passages, search, wikipedia_count, focused_passage, place_phrase, sync_extra_docs
-from voice import EMOTIONS, transcribe, synthesize
+from voice import choose_emotion, transcribe, synthesize
 
 MODEL_ENDPOINT = os.environ.get("MODEL_ENDPOINT", "http://model:8080").rstrip("/")
 MODEL_NAME = os.environ.get("MODEL_NAME", "allomaze")
@@ -158,10 +159,9 @@ def inference_lock():
 
 
 def queue_speech(index: int, text: str) -> None:
-    st.session_state.pending_voice = (
-        index, text, st.session_state.get("voice_emotion", "Nötr"),
-        st.session_state.get("voice_intensity", 2),
-    )
+    question = st.session_state.messages[index - 1]["content"] if index > 0 else ""
+    emotion, intensity = choose_emotion(question, text)
+    st.session_state.pending_voice = (index, text, emotion, intensity)
     st.session_state.pop("speech_error", None)
 
 
@@ -178,6 +178,8 @@ def render_answer(index: int, text: str, trace: str = "") -> None:
     if speech and speech[0] == index:
         autoplay = st.session_state.pop("speech_autoplay", None) == index
         st.audio(speech[1], format="audio/wav", autoplay=autoplay)
+        if len(speech) > 2:
+            st.caption(f"Duygu: {speech[2]} · Ses üretimi: {speech[3]:.1f} sn")
     if st.button("Tekrar oku" if speech and speech[0] == index else "Sesli oku",
                  key=f"speak_{index}", disabled=voice_busy):
         queue_speech(index, text)
@@ -212,10 +214,7 @@ with st.sidebar:
         st.rerun()
     st.subheader("Seslendirme")
     st.toggle("Otomatik seslendir", value=True, key="auto_voice", disabled=voice_busy)
-    st.select_slider("Duygu", options=list(EMOTIONS), value="Nötr",
-                     key="voice_emotion", disabled=voice_busy)
-    st.slider("Yoğunluk", 1, 3, 2, key="voice_intensity", disabled=voice_busy)
-    st.caption("VoxCPM2 · Türkçe seslendirme")
+    st.caption("VoxCPM2 · Duygu otomatik belirlenir")
     with st.expander("Bilgi kaynakları"):
         files = st.file_uploader("Bilgi belgesi ekle", type=["txt", "md"],
                                  accept_multiple_files=True, disabled=voice_busy)
@@ -283,8 +282,11 @@ if voice_busy:
     try:
         show_voice_progress(None, "Ses sırası bekleniyor")
         with inference_lock():
+            started = time.monotonic()
             audio = synthesize(text, emotion, intensity, show_voice_progress)
-        st.session_state.speech = (index, audio)
+            elapsed = time.monotonic() - started
+        st.session_state.speech = (index, audio, emotion, elapsed)
+        LOGGER.warning("VoxCPM2 completed: emotion=%s elapsed=%.2fs bytes=%d", emotion, elapsed, len(audio))
         st.session_state.speech_autoplay = index
     except (OSError, ValueError, subprocess.SubprocessError):
         LOGGER.exception("VoxCPM2 synthesis failed")
