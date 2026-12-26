@@ -1,3 +1,4 @@
+import base64
 import html
 import json
 import logging
@@ -177,7 +178,13 @@ def render_answer(index: int, text: str, trace: str = "") -> None:
     speech = st.session_state.get("speech")
     if speech and speech[0] == index:
         autoplay = st.session_state.pop("speech_autoplay", None) == index
-        st.audio(speech[1], format="audio/wav", autoplay=autoplay)
+        # Inline WAV avoids the Streamlit media endpoint's range/gzip conflict.
+        encoded_audio = base64.b64encode(speech[1]).decode("ascii")
+        autoplay_attribute = " autoplay" if autoplay else ""
+        st.html(
+            f'<audio controls{autoplay_attribute} preload="auto" '
+            f'style="width:100%" src="data:audio/wav;base64,{encoded_audio}"></audio>'
+        )
         if len(speech) > 2:
             st.caption(f"Duygu: {speech[2]} · Ses üretimi: {speech[3]:.1f} sn")
     if st.button("Tekrar oku" if speech and speech[0] == index else "Sesli oku",
