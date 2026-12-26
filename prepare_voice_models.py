@@ -41,6 +41,7 @@ def download(directory: Path) -> None:
                     while chunk := response.read(1024 * 1024):
                         file.write(chunk)
         if temporary.stat().st_size != size or (checksum and digest(temporary) != checksum):
+            temporary.unlink(missing_ok=True)
             raise ValueError(f"Size/checksum mismatch: {filename}")
         os.replace(temporary, target)
 

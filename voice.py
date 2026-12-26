@@ -1,8 +1,10 @@
 """Launch speech recognition/synthesis in short-lived subprocesses on CPU."""
+import math
 import os
 import re
 import subprocess
 import tempfile
+import wave
 from pathlib import Path
 
 MODEL_DIR = Path(os.environ.get("VOICE_MODEL_DIR", "/voice-models"))
@@ -25,10 +27,17 @@ def transcribe(audio: bytes) -> str:
              "-t", "120", "-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", str(wav)],
             check=True, timeout=30, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
         )
+        with wave.open(str(wav), "rb") as converted:
+            duration = converted.getnframes() / converted.getframerate()
+        if duration < 0.1:
+            return ""
+        # Whisper's default encoder covers 30 seconds. A short recording needs
+        # substantially fewer frames, plus two seconds of silence margin.
+        audio_context = min(1500, max(256, math.ceil((duration + 2) * 50)))
         subprocess.run(
             ["/opt/whisper/whisper-cli", "-m", str(BITIG_MODEL), "-f", str(wav),
              "-l", "tr", "-t", str(THREADS), "-nt", "-otxt", "-of", str(output),
-             "-bs", "5", "-ng"],
+             "-bs", "5", "-ac", str(audio_context), "-ng"],
             check=True, timeout=300, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
         )
         return output.with_suffix(".txt").read_text(encoding="utf-8").strip()
