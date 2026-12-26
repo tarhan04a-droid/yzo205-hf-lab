@@ -2,7 +2,7 @@
 [data-testid="stAppViewContainer"]{background:radial-gradient(ellipse at 50% 0%,#2B2117 0%,var(--earth) 65%)}
 [data-testid="stHeader"]{background:rgba(26,22,18,.94);border-bottom:1px solid #4A3522}
 [data-testid="stSidebar"]{background:linear-gradient(180deg,#261F17,#1D1813);border-right:1px solid #4C3823}
-[data-testid="stMainBlockContainer"]{max-width:880px;padding-top:2.2rem;padding-bottom:7rem}
+[data-testid="stMainBlockContainer"]{max-width:880px;padding-top:5rem;padding-bottom:7rem}
 [data-testid="stChatMessage"]{background:var(--stone);border:1px solid #513A24;border-radius:12px;padding:1.15rem;margin:.6rem 0;box-shadow:0 3px 12px #100D0A55}
 [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]){background:var(--stone-light);border-left:3px solid var(--gold)}
 [data-testid="stChatMessage"] img{border-radius:10px}
@@ -19,15 +19,20 @@
 [data-testid="stChatInput"] button:disabled{opacity:.6}
 [data-testid="stButton"] button{border:1px solid #79572E;background:#30251A;color:var(--ink);border-radius:8px}
 [data-testid="stButton"] button:hover{border-color:var(--gold);color:var(--sun)}
-[data-testid="stCaptionContainer"]{color:#C6AD86}
+[data-testid="stCaptionContainer"],[data-testid="stCaptionContainer"] p{color:#C6AD86!important}
+[data-testid="stAppViewContainer"] a{color:#E8A838!important}
 .allomaze-brand{display:flex;align-items:center;gap:15px;margin:0 0 .65rem}
 .allomaze-emblem{background:var(--seal);border:1px solid #B57540;width:52px;height:52px;border-radius:11px;display:grid;place-items:center;box-shadow:0 2px 12px #07060599;flex:none}
 .allomaze-brand h1{font-size:2.35rem;line-height:1.08;margin:0;padding:0;color:#F4D59A;letter-spacing:-.055em;font-weight:750}
 .allomaze-brand small{color:var(--muted);display:block;font-size:.77rem;letter-spacing:.065em;margin-top:4px}
 .allomaze-trace{white-space:nowrap;overflow-x:auto;display:block;color:#E2B86C;background:#211B15;border-left:2px solid var(--gold);border-radius:4px;padding:6px 10px;margin:.75rem 0 .3rem;font-size:.78rem;line-height:1.35}
 .allomaze-loading{display:flex;gap:11px;align-items:center;color:#E8C48D;font-size:.83rem;margin:7px 0 10px}
-.allomaze-loading svg{width:45px;height:45px;background:#45351F;border:1px solid #9B692F;border-radius:8px;flex:none}
-.allomaze-maze-dot{offset-path:path("M 5 11 H 16 V 23 H 29 V 35 H 39");offset-distance:0%;animation:maze-walk 2.6s ease-in-out infinite alternate}
+
 @keyframes maze-walk{to{offset-distance:100%}}
 @media(prefers-reduced-motion:reduce){.allomaze-maze-dot{animation:none}}
-@media(max-width:640px){[data-testid="stMainBlockContainer"]{padding-top:1.2rem}[data-testid="stChatMessage"]{padding:.8rem}.allomaze-brand h1{font-size:1.95rem}}
+@media(max-width:640px){[data-testid="stMainBlockContainer"]{padding-top:4.8rem}[data-testid="stChatMessage"]{padding:.8rem}.allomaze-brand h1{font-size:1.95rem}}
+
+.allomaze-emblem-art{width:34px;height:34px;display:block;background:center/contain no-repeat url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2044%2044%22%20fill%3D%22none%22%3E%3Cpath%20d%3D%22M3%203H41V41H3V17M3%2011H16V23H29V35H41M9%203V11M23%203V15H35V29M3%2030H16V41M23%2030V39%22%20stroke%3D%22%23E8A838%22%20stroke-width%3D%222.7%22%20stroke-linecap%3D%22square%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E")}
+.allomaze-maze{width:46px;height:46px;position:relative;flex:none;border:1px solid #9B692F;border-radius:8px;background:#45351F url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2044%2044%22%20fill%3D%22none%22%3E%3Cpath%20d%3D%22M3%203H41V41H3V17M3%2011H16V23H29V35H41M9%203V11M23%203V15H35V29M3%2030H16V41M23%2030V39%22%20stroke%3D%22%23E8A838%22%20stroke-width%3D%222.7%22%20stroke-linecap%3D%22square%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E") center/42px 42px no-repeat}
+.allomaze-maze-dot{position:absolute;top:0;left:0;width:8px;height:8px;border-radius:50%;background:#9B2226;border:1px solid #F5C574;offset-path:path("M 5 11 H 16 V 23 H 29 V 35 H 39");offset-distance:0%;animation:maze-walk 2.6s ease-in-out infinite alternate}
+@media(prefers-reduced-motion:reduce){.allomaze-maze-dot{animation:none}}
