@@ -42,7 +42,11 @@ STOPWORDS = set(
     "acaba ama bana ben bilgi bir bu da de daha ile ilgili için mi mı mu mü nasıl ne nedir "
     "o olarak sana şu ve veya verir misin hakkında anlat nerede nerde nerededir nerdedir "
     "neresi neresinde hangi kaç kimdir kim önceki sohbet sordum sormuştum sordun hatırla "
-    "hatırlıyor musun söyle demiştim merhaba selam teşekkür ederim lütfen söyler".split()
+    "hatırlıyor musun söyle demiştim merhaba selam teşekkür ederim lütfen söyler "
+    "nasılsın nasilsin iyiyim günaydın gunaydin "
+    "hello hi hey how are you your i am is the a an of and or in on to for with "
+    "what which who where when why do does did can could would please tell me about "
+    "thanks thank good morning evening".split()
 )
 PLACE_TYPES = {"geçit", "geçidi", "dağ", "dağı", "göl", "gölü", "köy", "köyü",
                "mahalle", "mahallesi", "nehir", "nehri", "boğaz", "boğazı", "yayla",
