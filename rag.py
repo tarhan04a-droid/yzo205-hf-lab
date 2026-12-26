@@ -10,7 +10,7 @@ import time
 import unicodedata
 from collections.abc import Iterable
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import count
 from pathlib import Path
 from urllib.parse import quote
@@ -56,6 +56,91 @@ def terms(text: str) -> list[str]:
     return ["geçidi" if word == "geçiti" else word
             for word in words(text) if word not in STOPWORDS and len(word) > 1]
 
+
+
+def fold_turkish(text: str) -> str:
+    """Compare Turkish spelling including missing accents and dotless i."""
+    text = unicodedata.normalize("NFD", text.replace("ı", "i"))
+    return "".join(char for char in text if not unicodedata.combining(char))
+
+
+def edit_distance(left: str, right: str) -> int:
+    """Optimal string alignment distance, including adjacent transpositions."""
+    left, right = fold_turkish(left), fold_turkish(right)
+    previous = list(range(len(right) + 1))
+    older = previous
+    for i, char in enumerate(left, 1):
+        current = [i]
+        for j, other in enumerate(right, 1):
+            cost = min(current[-1] + 1, previous[j] + 1, previous[j - 1] + (char != other))
+            if i > 1 and j > 1 and char == right[j - 2] and left[i - 2] == other:
+                cost = min(cost, older[j - 2] + 1)
+            current.append(cost)
+        older, previous = previous, current
+    return previous[-1]
+
+
+def normalize_intent(question: str) -> str:
+    """Repair a misspelled 'eski' only when followed by a name-related word."""
+    tokens = words(question)
+    for index, token in enumerate(tokens[:-1]):
+        if len(token) == 4 and edit_distance(token, "eski") <= 1 and tokens[index + 1] in {"adı", "adi", "ismi", "isim"}:
+            tokens[index] = "eski"
+    return " ".join(tokens)
+
+
+def old_name_phrase(question: str) -> str | None:
+    tokens = words(normalize_intent(question))
+    for index in range(1, len(tokens) - 1):
+        if tokens[index] == "eski" and tokens[index + 1] in {"adı", "adi", "ismi", "isim"}:
+            entity = [token for token in tokens[:index]
+                      if token not in STOPWORDS and token not in {'nın', 'nin', 'nun', 'nün', 'ın', 'in', 'un', 'ün'}]
+            return " ".join(entity[-3:]) or None
+    return None
+
+
+def title_variants(token: str, db: sqlite3.Connection) -> str:
+    """Resolve a title token using only indexed, bounded vocabulary lookups."""
+    folded = fold_turkish(token)
+    spellings = tuple(dict.fromkeys((token, folded, token.replace("i", "ı"))))
+    # First prefer exact title words, then Turkish possessive/case suffixes.
+    for spelling in spellings:
+        if db.execute("SELECT 1 FROM temp.title_vocab WHERE term=? AND col='title' LIMIT 1", (spelling,)).fetchone():
+            return spelling
+    for suffix in ("larının", "lerinin", "nın", "nin", "nun", "nün", "ın", "in", "un", "ün"):
+        if token.endswith(suffix) and len(token) - len(suffix) >= 4:
+            stem = token[:-len(suffix)]
+            for spelling in dict.fromkeys((stem, fold_turkish(stem), stem.replace("i", "ı"))):
+                if db.execute("SELECT 1 FROM temp.title_vocab WHERE term=? AND col='title' LIMIT 1", (spelling,)).fetchone():
+                    return spelling
+    if len(token) < 5:
+        return token
+    # Prefix range searches are indexed by FTS5 and avoid scanning the corpus.
+    candidates = {}
+    for prefix in dict.fromkeys(spelling[:3] for spelling in spellings):
+        upper = prefix[:-1] + chr(ord(prefix[-1]) + 1)
+        for term, count in db.execute(
+            "SELECT term, doc FROM temp.title_vocab WHERE term >= ? AND term < ? AND col='title' LIMIT 128",
+            (prefix, upper),
+        ):
+            distance = edit_distance(token, term)
+            if distance <= (2 if len(token) >= 8 else 1):
+                candidates[term] = (distance, -count)
+    if not candidates:
+        return token
+    ranked = sorted(candidates, key=lambda term: candidates[term])
+    # Do not guess when several equally close spellings compete.
+    if len(ranked) > 1 and candidates[ranked[0]][0] == candidates[ranked[1]][0]:
+        return token
+    return ranked[0]
+
+
+def repair_title_phrase(phrase: str) -> str:
+    if not WIKI_DB_PATH.is_file():
+        return phrase
+    with closing(sqlite3.connect(WIKI_DB_PATH.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        db.execute("CREATE VIRTUAL TABLE temp.title_vocab USING fts5vocab(main, genel, 'col')")
+        return " ".join(title_variants(token, db) for token in words(phrase))
 
 def route_scores(text: str) -> dict[str, int]:
     """Match Turkish keyword stems with a minimum length for prefix matching."""
@@ -116,6 +201,7 @@ class SearchResult:
     passages: list[Passage]
     candidates: int = 0
     expanded: int = 0
+    normalized_question: str = ""
 
     def breadcrumb(self, used_count: int | None = None) -> str:
         if not self.routes:
@@ -201,7 +287,7 @@ def local_passages(directory: Path) -> list[Passage]:
 def focused_passage(question: str, passage: Passage, max_words: int = 80) -> Passage:
     """Use a short contiguous excerpt near query words to limit CPU prefill."""
     tokens = passage.text.split()
-    if len(tokens) <= max_words:
+    if old_name_phrase(question) or len(tokens) <= max_words:
         return passage
     query = set(terms(question))
     hit = [bool(query.intersection(terms(word))) for word in tokens]
@@ -239,7 +325,8 @@ def bm25_cost(rank: float) -> float:
 def title_penalty(title: str, name: str | None) -> float:
     """A known non-negative lower bound for the remaining candidate cost."""
     penalty = 0.45 if "(" in title or "anlam ayrımı" in title.lower() else 0.0
-    normalized_title = " ".join(terms(title))
+    normalized_title = fold_turkish(" ".join(terms(title)))
+    name = fold_turkish(name) if name else None
     if name and normalized_title != name:
         penalty += 0.25 if normalized_title.startswith(name + " ") else 0.65
     return penalty
@@ -257,7 +344,8 @@ def lower_bound(candidate: Candidate, name: str | None) -> float:
 
 def candidate_cost(candidate: Candidate, query: set[str], name: str | None) -> float | None:
     """Finish evaluating the coverage and route penalties only when expanded."""
-    matched = len(query.intersection(terms(f"{candidate.title} {candidate.text}")))
+    candidate_words = {fold_turkish(word) for word in terms(f"{candidate.title} {candidate.text}")}
+    matched = len({fold_turkish(word) for word in query}.intersection(candidate_words))
     if matched < min(2, len(query)):
         return None
     coverage_cost = (1 - matched / max(1, len(query))) * 0.5
@@ -279,10 +367,34 @@ def search(question: str, top_k: int = 2, documents: Iterable[Passage] = ()) -> 
     started = time.perf_counter()
     if ARITHMETIC_QUERY.fullmatch(question):
         return SearchResult((), (), 0.0, [])
-    routes = choose_routes(question)
-    match = match_expression(question)
-    query = set(terms(question))
-    name = named_place_phrase(question)
+    documents = tuple(documents)
+    old_name = old_name_phrase(question)
+    if old_name:
+        corrected = repair_title_phrase(old_name)
+        normalized = f"{corrected} eski adı nedir"
+        result = _search(normalized, top_k, documents, title_phrase=corrected)
+    else:
+        normalized = question
+        result = _search(question, top_k, documents)
+        if not result.passages and WIKI_DB_PATH.is_file():
+            query_words = terms(question)[:10]
+            if query_words:
+                repaired = repair_title_phrase(" ".join(query_words))
+                corrections = dict(zip(query_words, words(repaired)))
+                normalized = " ".join(corrections.get(word, word) for word in words(question))
+                if normalized != " ".join(words(question)):
+                    result = _search(normalized, top_k, documents)
+    return replace(result, elapsed_ms=(time.perf_counter() - started) * 1000,
+                   normalized_question=normalized)
+
+
+def _search(question: str, top_k: int, documents: Iterable[Passage],
+            title_phrase: str | None = None) -> SearchResult:
+    started = time.perf_counter()
+    routes = ("genel", "tarih") if title_phrase else choose_routes(question)
+    match = f'title:"{title_phrase}"' if title_phrase else match_expression(question)
+    query = set(terms(title_phrase or question))
+    name = title_phrase or named_place_phrase(question)
     if not match or top_k <= 0:
         return SearchResult(routes, (), (time.perf_counter() - started) * 1000, [])
 
@@ -325,13 +437,17 @@ def search(question: str, top_k: int = 2, documents: Iterable[Passage] = ()) -> 
                     if rowid in processed:
                         continue
                     processed.add(rowid)
+                    if title_phrase and fold_turkish(" ".join(terms(title))) != fold_turkish(title_phrase):
+                        continue
                     extra = rowid in extra_ids
                     url = "" if extra else "https://tr.wikipedia.org/wiki/" + quote(title.replace(" ", "_"), safe="")
                     enqueue(Candidate(title, text, rank, route, url, extra))
 
     for document in documents:
+        if title_phrase and fold_turkish(" ".join(terms(document.source))) != fold_turkish(title_phrase):
+            continue
         tokens = terms(document.source + " " + document.text)
-        coverage = len(query.intersection(tokens))
+        coverage = len({fold_turkish(word) for word in query}.intersection(fold_turkish(word) for word in tokens))
         if coverage < min(2, len(query)):
             continue
         if name and f" {name} " not in " " + " ".join(tokens) + " ":

@@ -14,7 +14,7 @@ from pathlib import Path
 import requests
 import streamlit as st
 
-from rag import Passage, local_passages, passages, search, wikipedia_count, focused_passage, place_phrase, sync_extra_docs
+from rag import Passage, local_passages, passages, search, wikipedia_count, focused_passage, old_name_phrase, place_phrase, sync_extra_docs
 from voice import choose_emotion, transcribe, synthesize
 
 MODEL_ENDPOINT = os.environ.get("MODEL_ENDPOINT", "http://model:8080").rstrip("/")
@@ -336,9 +336,13 @@ if question:
         completed = False
         try:
             rag_result = search(question, top_k=2, documents=knowledge)
-            evidence = [focused_passage(question, Passage(passage.source, f"{passage.source}: {passage.text}", passage.url, passage.extra))
+            normalized_question = rag_result.normalized_question or question
+            evidence = [focused_passage(normalized_question, Passage(passage.source, f"{passage.source}: {passage.text}", passage.url, passage.extra))
                         for passage in rag_result.passages]
-            if place_phrase(question) and not evidence:
+            if old_name_phrase(question) and not evidence:
+                answer = "Bu yerin eski adını yerel bilgi kaynaklarımda doğrulayamadım. Adını doğru yazıp tekrar sorabilir misin?"
+                st.markdown(answer)
+            elif place_phrase(question) and not evidence:
                 answer = ("Bu yerin konumunu yerel bilgi kaynaklarımda doğrulayamadım. "
                           "Yer aldığı il veya bölgeyi biliyorsan belirtir misin?")
                 st.markdown(answer)
@@ -347,7 +351,7 @@ if question:
                 # and close the HTTP stream even when the user stops mid-response.
                 def tracked_stream():
                     nonlocal_answer = st.session_state.messages[-1]
-                    with closing(stream_reply([*old_messages, user_message], evidence)) as stream:
+                    with closing(stream_reply([*old_messages, {"role": "user", "content": normalized_question}], evidence)) as stream:
                         for chunk in stream:
                             nonlocal_answer["content"] += chunk
                             yield chunk
