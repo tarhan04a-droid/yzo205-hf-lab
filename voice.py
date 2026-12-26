@@ -79,6 +79,13 @@ def synthesize(text: str, emotion: str = "Nötr", intensity: int = 2,
                progress: Callable[[float | None, str], None] | None = None) -> bytes:
     """Run native VoxCPM2 GGUF inference; exiting frees the weights and buffers."""
     plain_text = re.sub(r"[`*_#]", "", text).strip()[:3000]
+    # An equation already appears in the chat. Speak the result alone for
+    # simple arithmetic instead of spending audio frames repeating the question.
+    equation = re.fullmatch(r"[0-9+−*/×÷() .-]+=[ \t]*(-?[0-9]+)[.!]?", plain_text)
+    if equation:
+        plain_text = equation.group(1)
+    if plain_text in "0123456789" and len(plain_text) == 1:
+        plain_text = ("sıfır", "bir", "iki", "üç", "dört", "beş", "altı", "yedi", "sekiz", "dokuz")[int(plain_text)]
     if not plain_text:
         raise ValueError("Seslendirilecek metin bulunamadı.")
     with tempfile.TemporaryDirectory(prefix="allomaze-tts-") as directory:
@@ -93,7 +100,7 @@ def synthesize(text: str, emotion: str = "Nötr", intensity: int = 2,
         max_frames = min(768, max(20, math.ceil(len(plain_text) * 6.25 / 7) + 20))
         command = ["/opt/llama/llama-tts", "-m", str(MODEL_DIR / "VoxCPM2-Q8_0.gguf"),
              "-mm", str(MODEL_DIR / "mmproj-VoxCPM2-BF16.gguf"), "-f", str(prompt),
-             "-t", str(THREADS), "-tb", str(THREADS), "-ngl", "0", "--no-mmproj-offload",
+             "-t", str(THREADS), "-tb", str(THREADS), "-ngl", "0", "--no-mmproj-offload", "--no-repack",
              "-c", str(min(2048, max(512, len(plain_text) * 2))), "-fa", "on",
              "--tts-speaker-file", str(VOICE_REFERENCE), "--seed", "42", "--temp", "0.85",
              "-n", str(max_frames), "--output", str(output)]
