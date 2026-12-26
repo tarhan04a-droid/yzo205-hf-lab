@@ -48,10 +48,12 @@ services:
       MODEL_ENDPOINT: http://model:8080
       MODEL_NAME: allomaze
       MODEL_MAX_TOKENS: ${MODEL_MAX_TOKENS:-192}
-      WHISPER_THREADS: ${WHISPER_THREADS:-4}
-      WIKIPEDIA_DB: /data/wiki.sqlite
+      VOICE_THREADS: ${VOICE_THREADS:-2}
+      WIKI_DB_PATH: ${WIKI_DB_PATH:-/data/allomaze_wiki.db}
+      VOICE_MODEL_DIR: /voice-models
     volumes:
       - ${WIKIPEDIA_DATA_DIR:-./data}:/data:ro
+      - ${VOICE_DATA_DIR:-./voice-models}:/voice-models:ro
     depends_on:
       - model
     restart: unless-stopped

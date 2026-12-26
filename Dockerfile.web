@@ -7,7 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     STREAMLIT_BROWSER_GATHER_USAGE_STATS=false
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends espeak-ng libgomp1 \
+    && apt-get install -y --no-install-recommends libgomp1 libstdc++6 libbrotli1 libzstd1 zlib1g \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -16,7 +16,13 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Package the multilingual recognition model with the web service.
 RUN HF_HUB_OFFLINE=0 python -c "from huggingface_hub import snapshot_download; snapshot_download(repo_id='Systran/faster-whisper-base', revision='ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66', local_dir='/opt/whisper-base', allow_patterns=['config.json','model.bin','tokenizer.json','vocabulary.txt','README.md'])"
-COPY app.py rag.py .
+# CPU-only native VoxCPM2 runner, pinned and verified. The weights live on a volume.
+ADD --checksum=sha256:20bc773e5520fd593df1cd7f51d9845f4b7e565296fbda940db739727358ba83 https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-ubuntu-x64.tar.gz /tmp/llama.tar.gz
+RUN mkdir -p /opt/llama \
+    && tar -xzf /tmp/llama.tar.gz -C /opt/llama --strip-components=1 \
+    && rm /tmp/llama.tar.gz
+ENV LD_LIBRARY_PATH=/opt/llama
+COPY app.py rag.py voice.py voice_worker.py .
 COPY knowledge/ knowledge/
 
 EXPOSE 8501

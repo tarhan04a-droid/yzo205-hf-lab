@@ -15,3 +15,10 @@ __pycache__/
 .streamlit/secrets.toml
 
 /data/
+
+/voice-models/
+*.building
+*.db
+*.db-journal
+*.db-wal
+*.db-shm

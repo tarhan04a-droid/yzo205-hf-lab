@@ -8,3 +8,5 @@
 !rag.py
 !knowledge/
 !knowledge/*.md
+!voice.py
+!voice_worker.py

@@ -1,37 +1,95 @@
-"""Small, offline lexical retrieval index for Allomaze."""
-import math
+"""Disk-based multi-route retrieval and uniform-cost ranking for Allomaze."""
+from __future__ import annotations
+
+import heapq
 import os
-import sqlite3
 import re
-from collections import Counter
+import sqlite3
+import time
+import unicodedata
 from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import quote
 
-STOPWORDS = set("acaba ama bana ben bilgi bir bu da de daha ile ilgili için mi mı mu mü nasıl ne nedir o olarak sana şu ve veya verir misin hakkında anlat nerede nerde nerededir nerdedir neresi neresinde hangi kaç kimdir kim önceki sohbet sordum sormuştum sordun hatırla hatırlıyor musun söyle demiştim merhaba selam teşekkür ederim lütfen söyler misin".split())
-
-
-def terms(text: str) -> list[str]:
-    normalized = text.translate(str.maketrans("İI", "iı")).lower()
-    words = re.findall(r"[^\W_]+", normalized)
-    return ["geçidi" if word == "geçiti" else word for word in words if word not in STOPWORDS and len(word) > 1]
-
-
-PLACE_TYPES = {"geçit", "geçidi", "dağ", "dağı", "göl", "gölü", "köy", "köyü", "mahalle", "mahallesi", "nehir", "nehri", "boğaz", "boğazı", "yayla", "yaylası", "ova", "ovası"}
+ROUTES = ("cografya", "tarih", "bilim", "genel")
+LABELS = {"cografya": "coğrafya", "tarih": "tarih", "bilim": "bilim", "genel": "genel"}
+KEYWORDS = {
+    "cografya": (
+        "coğrafya", "harita", "konum", "ülke", "şehir", "ilçe", "köy", "mahalle", "kıta",
+        "dağ", "göl", "deniz", "nehir", "akarsu", "boğaz", "geçit", "geçid", "ova",
+        "yayla", "ada", "yarımada", "iklim", "rakım", "nüfus", "başkent", "bölge",
+        "nerede", "nerde", "neresi",
+    ),
+    "tarih": (
+        "tarih", "tarihçe", "yüzyıl", "antik", "medeniyet", "imparator", "osmanlı",
+        "savaş", "fetih", "krallık", "padişah", "cumhuriyet", "inkılap", "arkeoloji",
+        "hanedan", "milattan", "kuruluş", "dönem", "devrim",
+    ),
+    "bilim": (
+        "bilim", "fizik", "kimya", "biyoloji", "matematik", "astronomi", "gezegen",
+        "hücre", "atom", "molekül", "enerji", "elektrik", "teknoloji", "teor", "deney",
+        "evrim", "tıp", "hastalık", "genetik", "algoritma", "bilgisayar", "yazılım",
+    ),
+}
+STOPWORDS = set(
+    "acaba ama bana ben bilgi bir bu da de daha ile ilgili için mi mı mu mü nasıl ne nedir "
+    "o olarak sana şu ve veya verir misin hakkında anlat nerede nerde nerededir nerdedir "
+    "neresi neresinde hangi kaç kimdir kim önceki sohbet sordum sormuştum sordun hatırla "
+    "hatırlıyor musun söyle demiştim merhaba selam teşekkür ederim lütfen söyler".split()
+)
+PLACE_TYPES = {"geçit", "geçidi", "dağ", "dağı", "göl", "gölü", "köy", "köyü",
+               "mahalle", "mahallesi", "nehir", "nehri", "boğaz", "boğazı", "yayla",
+               "yaylası", "ova", "ovası"}
 LOCATION_WORDS = {"nerede", "nerde", "nerededir", "nerdedir", "neresi", "neresinde", "konumu"}
 
 
-def place_phrase(query: str) -> str | None:
-    words = list(dict.fromkeys(terms(query)))
-    raw = set(re.findall(r"[^\W_]+", query.lower()))
-    if not raw.intersection(LOCATION_WORDS):
+def words(text: str) -> list[str]:
+    text = unicodedata.normalize("NFC", text).translate(str.maketrans("İI", "iı")).lower()
+    return re.findall(r"[^\W_]+", text)
+
+
+def terms(text: str) -> list[str]:
+    return ["geçidi" if word == "geçiti" else word
+            for word in words(text) if word not in STOPWORDS and len(word) > 1]
+
+
+def route_scores(text: str) -> dict[str, int]:
+    """Match Turkish keyword stems with a minimum length for prefix matching."""
+    tokens = set(words(text))
+    return {
+        category: sum(any(token == keyword or (len(keyword) >= 3 and token.startswith(keyword))
+                          for token in tokens) for keyword in keywords)
+        for category, keywords in KEYWORDS.items()
+    }
+
+
+def article_routes(title: str, text: str) -> tuple[str, ...]:
+    """General is the full fallback collection; a document may also enter several topics."""
+    scores = route_scores(f"{title} {text[:300]}")
+    return ("genel", *(category for category in KEYWORDS if scores[category]))
+
+
+def choose_routes(question: str) -> tuple[str, ...]:
+    scores = route_scores(question)
+    ranked = sorted((category for category in KEYWORDS if scores[category]),
+                    key=lambda category: -scores[category])
+    return tuple(ranked[:2]) or ("genel",)
+
+
+def place_phrase(question: str) -> str | None:
+    """A named geographic feature must match as an expression, not just a namesake."""
+    if not set(words(question)).intersection(LOCATION_WORDS):
         return None
-    for index, word in enumerate(words[1:], 1):
-        if word in PLACE_TYPES and words[index - 1] not in PLACE_TYPES:
-            return f"{words[index - 1]} {word}"
+    tokens = terms(question)
+    for index, token in enumerate(tokens[1:], 1):
+        if token in PLACE_TYPES and tokens[index - 1] not in PLACE_TYPES:
+            return " ".join(tokens[index - 1:index + 1])
     return None
+
+
+def clean_text(text: str) -> str:
+    return " ".join(text.replace("\x00", " ").split())
 
 
 @dataclass(frozen=True)
@@ -40,98 +98,127 @@ class Passage:
     text: str
 
 
+@dataclass(frozen=True)
+class SearchResult:
+    routes: tuple[str, ...]
+    titles: tuple[str, ...]
+    elapsed_ms: float
+    passages: list[Passage]
+
+    def breadcrumb(self, used_count: int | None = None) -> str:
+        route = " + ".join(LABELS[name] for name in self.routes)
+        count = len(self.passages) if used_count is None else used_count
+        return f"[Rota: {route}] → [UCS: {count} parça · {self.elapsed_ms:.0f}ms]"
+
+
+WIKI_DB_PATH = Path(os.environ.get("WIKI_DB_PATH", "/data/allomaze_wiki.db"))
+
+
+def wikipedia_count() -> int:
+    if not WIKI_DB_PATH.is_file():
+        return 0
+    with closing(sqlite3.connect(WIKI_DB_PATH.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        row = db.execute("SELECT value FROM metadata WHERE key='articles'").fetchone()
+        return int(row[0]) if row else 0
+
+
 def passages(source: str, text: str) -> Iterable[Passage]:
-    words = text.split()
-    for start in range(0, len(words), 160):
-        yield Passage(source, " ".join(words[start:start + 200]))
-        if start + 200 >= len(words):
+    """Bound optional uploaded document chunks to the same size as Wikipedia excerpts."""
+    text = clean_text(text)
+    for start in range(0, len(text), 1300):
+        yield Passage(source, text[start:start + 1500])
+        if start + 1500 >= len(text):
             break
 
 
 def local_passages(directory: Path) -> list[Passage]:
-    documents = []
-    for path in sorted(directory.glob("*.md")):
-        documents.extend(passages(path.stem, path.read_text(encoding="utf-8")))
-    return documents
+    return [passage for path in sorted(directory.glob("*.md"))
+            for passage in passages(path.stem, path.read_text(encoding="utf-8"))]
 
 
-def retrieve(query: str, documents: list[Passage], limit: int = 4) -> list[Passage]:
-    query_terms = set(terms(query))
-    phrase = place_phrase(query)
-    if not query_terms or not documents:
-        return []
-    frequencies = [Counter(terms(doc.source + " " + doc.text)) for doc in documents]
-    lengths = [sum(counter.values()) for counter in frequencies]
-    average = max(1, sum(lengths) / len(lengths))
-    idf = {}
-    for word in query_terms:
-        count = sum(word in counter for counter in frequencies)
-        idf[word] = math.log(1 + (len(documents) - count + 0.5) / (count + 0.5))
-    ranked = []
-    for doc, counter, length in zip(documents, frequencies, lengths):
-        matched = query_terms.intersection(counter)
-        if phrase and f" {phrase} " not in " " + " ".join(terms(doc.source + " " + doc.text)) + " ":
-            continue
-        if not matched or len(matched) < min(2, len(query_terms)):
-            continue
-        score = sum(idf[word] * counter[word] * 2.2 / (counter[word] + 1.2 * (0.25 + 0.75 * length / average)) for word in matched)
-        ranked.append((score, doc))
-    ranked.sort(key=lambda item: item[0], reverse=True)
-    return [doc for _, doc in ranked[:limit]]
-
-
-WIKIPEDIA_DB = Path(os.environ.get("WIKIPEDIA_DB", "/data/wiki.sqlite"))
-
-
-def wikipedia_count() -> int:
-    if not WIKIPEDIA_DB.is_file():
-        return 0
-    with closing(sqlite3.connect(f"file:{WIKIPEDIA_DB}?mode=ro", uri=True)) as connection:
-        return int(connection.execute("SELECT value FROM metadata WHERE key='passages'").fetchone()[0])
-
-
-def retrieve_wikipedia(query: str, limit: int = 4) -> list[Passage]:
-    if not WIKIPEDIA_DB.is_file():
-        return []
-    words = list(dict.fromkeys(terms(query)))[:12]
-    if not words:
-        return []
-    phrase = place_phrase(query)
-    expressions = [f'"{phrase}"'] if phrase else [f'"{" ".join(words)}"', " AND ".join(f'"{word}"' for word in words)]
-    with closing(sqlite3.connect(f"file:{WIKIPEDIA_DB}?mode=ro", uri=True)) as connection:
-        rows = []
-        for expression in dict.fromkeys(expressions):
-            rows = connection.execute(
-                "SELECT title, body FROM wiki WHERE wiki MATCH ? AND rank MATCH 'bm25(5.0, 1.0)' ORDER BY rank LIMIT ?",
-                (expression, limit * 3),
-            ).fetchall()
-            if rows:
-                break
-    results = []
-    seen = set()
-    for title, body in rows:
-        if title in seen:
-            continue
-        seen.add(title)
-        source = f"Türkçe Vikipedi: {title} (https://tr.wikipedia.org/wiki/{quote(title.replace(' ', '_'))}) – CC BY-SA 3.0, 21.07.2023"
-        results.append(Passage(source, f"{title}: {body}"))
-        if len(results) == limit:
-            break
-    return results
-
-
-def focused_passage(query: str, passage: Passage, max_words: int = 80) -> Passage:
-    """Keep a short contiguous excerpt around the most relevant words."""
-    words = passage.text.split()
-    if len(words) <= max_words:
+def focused_passage(question: str, passage: Passage, max_words: int = 80) -> Passage:
+    """Use a short contiguous excerpt near query words to limit CPU prefill."""
+    tokens = passage.text.split()
+    if len(tokens) <= max_words:
         return passage
-    query_terms = set(terms(query))
-    matches = [bool(query_terms.intersection(terms(word))) for word in words]
-    score = sum(matches[:max_words])
+    query = set(terms(question))
+    hit = [bool(query.intersection(terms(word))) for word in tokens]
+    score = sum(hit[:max_words])
     best_score, best_start = score, 0
-    for start in range(1, len(words) - max_words + 1):
-        score += matches[start + max_words - 1] - matches[start - 1]
+    for start in range(1, len(tokens) - max_words + 1):
+        score += hit[start + max_words - 1] - hit[start - 1]
         if score > best_score:
             best_score, best_start = score, start
-    excerpt = " ".join(words[best_start:best_start + max_words])
-    return Passage(passage.source, excerpt)
+    return Passage(passage.source, " ".join(tokens[best_start:best_start + max_words]))
+
+
+def match_expression(question: str) -> str:
+    phrase = place_phrase(question)
+    if phrase:
+        return f'"{phrase}"'
+    tokens = list(dict.fromkeys(terms(question)))[:10]
+    return " OR ".join(f'"{token}"' for token in tokens)
+
+
+def candidate_cost(title: str, text: str, bm25: float, route: str, question: str) -> float:
+    """Every edge cost is non-negative; lower means better evidence."""
+    score = max(0.0, -bm25)
+    semantic_cost = 1 / (1 + score)
+    query = set(terms(question))
+    coverage = len(query.intersection(terms(f"{title} {text}"))) / max(1, len(query))
+    ambiguity = 0.45 if "(" in title or "anlam ayrımı" in title.lower() else 0.0
+    category_cost = 0.15 if route != "genel" and route_scores(f"{title} {text[:300]}")[route] == 0 else 0.0
+    return semantic_cost + (1 - coverage) * 0.5 + ambiguity + category_cost
+
+
+def search(question: str, top_k: int = 2, documents: Iterable[Passage] = ()) -> SearchResult:
+    started = time.perf_counter()
+    routes = choose_routes(question)
+    match = match_expression(question)
+    query = set(terms(question))
+    if not match or top_k <= 0:
+        return SearchResult(routes, (), (time.perf_counter() - started) * 1000, [])
+
+    # The heap models root -> selected route -> article. The route edge is zero;
+    # candidate edges use non-negative costs, so popping gives uniform-cost order.
+    frontier: list[tuple[float, str, str]] = []
+    if WIKI_DB_PATH.is_file():
+        with closing(sqlite3.connect(WIKI_DB_PATH.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            db.execute("PRAGMA cache_size=-8192")
+            for route in routes:  # Only fixed, allowlisted table names are interpolated.
+                for title, text, rank in db.execute(
+                    f"SELECT title, text, bm25({route}, 6.0, 1.0) "
+                    f"FROM {route} WHERE {route} MATCH ? ORDER BY bm25({route}, 6.0, 1.0) LIMIT 32",
+                    (match,),
+                ):
+                    if len(query.intersection(terms(f"{title} {text}"))) < min(2, len(query)):
+                        continue
+                    cost = candidate_cost(title, text, rank, route, question)
+                    heapq.heappush(frontier, (cost, title, text))
+
+    # Optional user-uploaded sources stay session-local, and participate in the same
+    # ranking with conservative lexical relevance. They never modify the disk index.
+    phrase = place_phrase(question)
+    for document in documents:
+        tokens = terms(document.source + " " + document.text)
+        coverage = len(query.intersection(tokens))
+        if coverage < min(2, len(query)):
+            continue
+        if phrase and f" {phrase} " not in " " + " ".join(tokens) + " ":
+            continue
+        if not set(routes).intersection(article_routes(document.source, document.text)):
+            continue
+        cost = candidate_cost(document.source, document.text, -float(coverage), routes[0], question)
+        heapq.heappush(frontier, (cost, document.source, document.text))
+
+    selected: list[Passage] = []
+    seen: set[str] = set()
+    while frontier and len(selected) < top_k:
+        _, title, text = heapq.heappop(frontier)
+        key = title.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        selected.append(Passage(title, clean_text(text)))
+    return SearchResult(routes, tuple(item.source for item in selected),
+                        (time.perf_counter() - started) * 1000, selected)

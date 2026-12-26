@@ -9,7 +9,7 @@ Allomaze, Türkçe bir sohbet uygulamasıdır. Model: `merterbak/Kivilcim-Bilge-
 
 ## Mimari
 
-Tarayıcı (HTTP 80) → Apache → Streamlit (8501) → llama.cpp model sunucusu (8080).
+Tarayıcı (HTTP 80 / HTTPS 443) → Apache → Streamlit (8501) → llama.cpp model sunucusu (8080).
 
 Model dosyası Docker imajının parçasıdır. Streamlit ve model portları yalnızca Docker Compose ağı üzerinden kullanılır. Her konteynerde `restart: unless-stopped` ayarı vardır.
 
@@ -75,8 +75,9 @@ Allomaze, llama.cpp sohbet şablonunu ve modelin token sayacını kullanarak son
 
 ## Bonus özellikleri
 
-1. Yerel Whisper base, iki dakikaya kadar ses dosyasından Türkçe metin çıkarır. Ses dosyasını yükle, **Sesi yazıya çevir** düğmesine bas, metni inceleyip **Sesli soruyu gönder** ile sohbete gönder. Mikrofon kaydı `localhost` veya HTTPS gerektiğinden düz `http://IP` üzerinden dosya yükleme kullanılabilir.
-2. Her model yanıtındaki **Yanıtı sesli oku** düğmesi eSpeak NG ile Türkçe WAV üretir. Ses tanıma ve sesli okuma dış API gerektirmez.
+1. SenseVoice Small INT8 ONNX, desteklenen beş dilde yerel STT sağlar. Türkçe SenseVoice modelinde bulunmadığından Türkçe giriş için Whisper base korunur. Dil seçimi yan paneldedir. Her ses kaydı ayrı bir süreçte çözülür ve süreç sonlandığında model belleği serbest kalır.
+2. **Yanıtı sesli oku**, Türkçe de destekleyen VoxCPM2'nin Q8_0 GGUF ve BF16 akustik ağırlıklarını CPU'da kullanır. Her istek ayrı llama-tts sürecinde çalışır. 2 vCPU'da üretim süresi uzun olabilir. Ağırlıklar disk üzerinde kalır ve ses tanıma, ses sentezi ve Bilge üretimi arasında kilit ile eşzamanlı yüksek bellek kullanımı sınırlandırılır.
+3. Mikrofon HTTPS veya localhost üzerinden çalışır. HTTP üzerinden yüklenen ses dosyaları kullanılabilir.
 
 ## Canlı gösterim ve rapor
 
@@ -90,22 +91,26 @@ Allomaze, llama.cpp sohbet şablonunu ve modelin token sayacını kullanarak son
 `docker compose build`: Docker imajlarını hazırlar. `docker compose push model`: model imajını Docker Hub'a yükler. `docker compose pull model`: yayınlanan imajı EC2'ye indirir. `docker compose up -d`: servisleri arka planda başlatır. Apache, reverse proxy aracılığıyla 80 numaralı porttan Streamlit'e yönlendirir.
 
 
-### Yerel bilgi araması (RAG)
+## Multi-Route + UCS RAG
 
-Allomaze, `knowledge/` dizinindeki Markdown belgelerini ve oturumda yüklenen UTF-8 TXT/MD dosyalarını BM25 ile arar. En fazla iki ilgili metin parçası, her biri 80 kelimeyle sınırlanarak gerçek model bağlam bütçesine sığdığı ölçüde modele iletilir. Harici arama, API veya ek model gerekmez. Son sorgunun kaynakları yan panelden görülebilir. Yeni kalıcı belgeler `knowledge/` dizinine eklenip web imajı yeniden oluşturulabilir. İlk iki belge resmi kültür ve turizm müdürlüklerinin coğrafya bilgilerine dayanır; kapsam belge koleksiyonuyla sınırlıdır.
+`build_index.py` Hugging Face [wikimedia/wikipedia](https://huggingface.co/datasets/wikimedia/wikipedia) veri setinin `20231101.tr` bölümünü `streaming=True` ile okur. Başlık ve ilk 300 karakterdeki anahtar kelimeler makaleleri coğrafya, tarih ve bilim tablolarına yönlendirir. Genel tablo tüm makaleleri kapsar; konu tablolarıyla çoklu üyelik mümkündür. Her FTS5 satırı başlık ve ilk 1500 karakterden oluşturulur, 1.000 makalede bir batch commit yapılır. Veri setinin lisansı [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) ve Vikipedi yazarlarına atıf gerekir.
 
+`rag.py` soruya göre en fazla iki FTS5 tablosu seçer. Anahtar kelime eşleşmesi yoksa genel tablo kullanılır. SQLite BM25 skorunu pozitif maliyete çevirir, başlıktaki adaşlık/belirsizlik, sorgu kapsamı ve kategori uyumuna göre cezalar ekler. Bir `heapq` kuyruğundan en düşük maliyetli benzersiz iki başlığı seçer. Yer adlarında tam ifade eşleştirmesi, yanlış adaşlıkları azaltır. Sonuç rotalar, makale başlıkları, milisaniye cinsinden süre ve temiz metinleri içerir. Streamlit her cevabın altında rota izini gösterir. Bilge'ye bağlam bütçesine göre en fazla iki kısa alıntı verilir.
 
-#### Genel Türkçe bilgi koleksiyonu
-
-Kaggle: [Turkish Wikipedia in JSON (2023-07-21)](https://www.kaggle.com/datasets/caganatan/turkish-wikipedia-in-json-2023-07-21), caganatan. Kaynak Türkçe Vikipedi ve katkıda bulunan yazarlarıdır. Veri seti CC BY-SA 3.0 lisanslıdır; [lisans metni](https://creativecommons.org/licenses/by-sa/3.0/). Makaleler metin parçalarına ayrılır ve SQLite FTS5 ile yerel olarak aranır. Kaynak başlığı, Vikipedi bağlantısı, arşiv tarihi ve lisansı yan panelin kaynak bölümünde gösterilir.
-
-Arşivi indirip indekslemek için (Python 3, standart kütüphane ve SQLite FTS5 yeterlidir):
+### Veri ve ses modellerini hazırlama
 
 ```sh
-mkdir -p data
-curl -fL https://www.kaggle.com/api/v1/datasets/download/caganatan/turkish-wikipedia-in-json-2023-07-21 -o data/wiki.zip
-python3 build_wikipedia_index.py data/wiki.zip data/wiki.sqlite
-docker compose up -d --build web
+python -m venv .venv
+. .venv/bin/activate
+pip install datasets==3.6.0
+python build_index.py --output data/allomaze_wiki.db
+python prepare_voice_models.py --output voice-models
+docker compose build web
+docker compose up -d
 ```
 
-AWS'de `WIKIPEDIA_DATA_DIR` ortam değişkeniyle indeksin bulunduğu dizin seçilebilir. Veri seti ve büyük indeks Git deposuna eklenmez. Genel bilgi araması HTTP isteği göndermeden çalışır. Sesli soru, sohbet kutusundaki mikrofon düğmesiyle kaydedilip Whisper ile yazıya çevrilir.
+`WIKI_DB_PATH` konteyner içindeki indeks yoludur (varsayılan `/data/allomaze_wiki.db`). `WIKIPEDIA_DATA_DIR` ve `VOICE_DATA_DIR` sunucudaki salt okunur volume dizinlerini belirler. İndeks ve ağırlıklar Git veya Docker imajına dahil edilmez. Başlangıçta hazırlanan dosyalar haricinde çalışma zamanı internet gerektirmez.
+
+- [SenseVoice Small](https://huggingface.co/FunAudioLLM/SenseVoiceSmall) · FunASR Model License v1.1; [sherpa-onnx INT8 dönüştürmesi](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17).
+- [VoxCPM2](https://huggingface.co/openbmb/VoxCPM2) · Apache 2.0; [ggml-org/VoxCPM2-GGUF](https://huggingface.co/ggml-org/VoxCPM2-GGUF), llama.cpp b13368 CPU.
+- Whisper base, Türkçe giriş için desteklenen yerel model olarak kullanılır.
