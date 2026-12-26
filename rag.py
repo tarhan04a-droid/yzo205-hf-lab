@@ -371,7 +371,8 @@ def search(question: str, top_k: int = 2, documents: Iterable[Passage] = ()) -> 
     old_name = old_name_phrase(question)
     if old_name:
         corrected = repair_title_phrase(old_name)
-        normalized = f"{corrected} eski adı nedir"
+        normalized = (f"{corrected} eski adı nedir? Yeni adından hemen önceki adıyla "
+                      "birlikte belgede geçen diğer eski adları dönemleriyle kısaca belirt.")
         result = _search(normalized, top_k, documents, title_phrase=corrected)
     else:
         normalized = question
