@@ -51,7 +51,7 @@ EMOTIONS = {
     "Sakin": "calm",
     "Nötr": "neutral",
     "Neşeli": "cheerful",
-    "Şakacı": "lightly playful",
+    "Şakacı": "playful",
     "Heyecanlı": "enthusiastic",
 }
 
@@ -84,8 +84,10 @@ def synthesize(text: str, emotion: str = "Nötr", intensity: int = 2,
     equation = re.fullmatch(r"[0-9+−*/×÷() .-]+=[ \t]*(-?[0-9]+)[.!]?", plain_text)
     if equation:
         plain_text = equation.group(1)
-    if plain_text in "0123456789" and len(plain_text) == 1:
-        plain_text = ("sıfır", "bir", "iki", "üç", "dört", "beş", "altı", "yedi", "sekiz", "dokuz")[int(plain_text)]
+    short_number = len(plain_text) == 1 and plain_text.isascii() and plain_text.isdigit()
+    if short_number:
+        spoken_number = ("sıfır", "bir", "iki", "üç", "dört", "beş", "altı", "yedi", "sekiz", "dokuz")[int(plain_text)]
+        plain_text = f"Cevap {spoken_number}."
     if not plain_text:
         raise ValueError("Seslendirilecek metin bulunamadı.")
     with tempfile.TemporaryDirectory(prefix="allomaze-tts-") as directory:
@@ -95,9 +97,10 @@ def synthesize(text: str, emotion: str = "Nötr", intensity: int = 2,
         strength = {1: "subtle", 2: "natural", 3: "expressive"}.get(intensity, "natural")
         # The reference fixes the single speaker identity; the brief prompt
         # changes only delivery. A constant seed reduces stochastic variation.
-        prompt.write_text(f"({strength} {tone})" + plain_text, encoding="utf-8")
+        delivery = tone if short_number else f"{strength} {tone}"
+        prompt.write_text(f"({delivery})" + plain_text, encoding="utf-8")
         # Bound runaway repetition on tiny inputs without cutting normal speech.
-        max_frames = min(768, max(20, math.ceil(len(plain_text) * 6.25 / 7) + 20))
+        max_frames = 14 if short_number else min(768, max(20, math.ceil(len(plain_text) * 6.25 / 7) + 20))
         command = ["/opt/llama/llama-tts", "-m", str(MODEL_DIR / "VoxCPM2-Q8_0.gguf"),
              "-mm", str(MODEL_DIR / "mmproj-VoxCPM2-BF16.gguf"), "-f", str(prompt),
              "-t", str(THREADS), "-tb", str(THREADS), "-ngl", "0", "--no-mmproj-offload", "--no-repack",
