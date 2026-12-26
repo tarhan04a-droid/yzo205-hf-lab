@@ -46,8 +46,6 @@ if voice_busy:
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
-if "voice_text" not in st.session_state:
-    st.session_state.voice_text = ""
 if "rag_traces" not in st.session_state:
     st.session_state.rag_traces = {}
 if "voice_messages" not in st.session_state:
@@ -200,7 +198,6 @@ def bundled_knowledge() -> list[Passage]:
     return local_passages(Path(__file__).parent / "knowledge")
 
 
-voice_question = None
 knowledge = list(bundled_knowledge())
 try:
     extra_count = sync_extra_docs()
@@ -217,7 +214,6 @@ with st.sidebar:
         st.session_state.chat_documents = {}
         for key in ("last_sources", "speech", "speech_autoplay", "speech_error", "pending_voice"):
             st.session_state.pop(key, None)
-        st.session_state.voice_text = ""
         st.rerun()
     st.subheader("Seslendirme")
     st.toggle("Otomatik seslendir", value=True, key="auto_voice", disabled=voice_busy)
@@ -239,23 +235,6 @@ with st.sidebar:
             knowledge.extend(passages(document.name, content))
         st.caption(f"{wikipedia_count():,} Vikipedi makalesi · {extra_count} kalıcı ek belge")
         st.caption("[Türkçe Vikipedi · 20231101.tr](https://huggingface.co/datasets/wikimedia/wikipedia) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) · GFDL")
-    with st.expander("Ses dosyası"):
-        audio = st.file_uploader("Ses dosyası yükle", type=["wav", "mp3", "m4a", "ogg", "flac"],
-                                 disabled=voice_busy)
-        if st.button("Sesi yazıya çevir", disabled=voice_busy or audio is None, use_container_width=True):
-            try:
-                with inference_lock():
-                    st.session_state.voice_text = transcribe(audio.getvalue())
-                if not st.session_state.voice_text:
-                    st.warning("Anlaşılır konuşma bulunamadı. Tekrar deneyebilirsin.")
-            except Exception:
-                LOGGER.exception("Audio file transcription failed")
-                st.error("Ses dosyası çözümlenemedi. Daha kısa veya farklı bir dosya dene.")
-        st.text_area("Algılanan soru", key="voice_text", height=100, disabled=voice_busy)
-        if st.button("Sesli soruyu gönder", disabled=voice_busy or not st.session_state.voice_text.strip(),
-                     use_container_width=True):
-            voice_question = st.session_state.voice_text.strip()
-        st.caption("Bitig Large 1.0 Q8 · Türkçe ses tanıma")
     st.caption("16K bağlam · Yerel A* RAG")
 
 for index, message in enumerate(st.session_state.messages):
@@ -338,17 +317,17 @@ if audio_recording:
     except Exception:
         LOGGER.exception("Chat audio transcription failed")
         st.error("Ses kaydı çözümlenemedi. Daha kısa bir kayıt dene.")
-question = (text_question or voice_question or "").strip()
+question = text_question.strip()
 if question:
     user_message = {"role": "user", "content": question}
     old_messages = list(st.session_state.messages)
     user_index = len(old_messages)
     st.session_state.messages.extend([user_message, {"role": "assistant", "content": ""}])
-    if audio_recording or voice_question:
+    if audio_recording:
         st.session_state.voice_messages.add(user_index)
     with st.chat_message("user", avatar=USER_AVATAR):
         st.markdown(question)
-        if audio_recording or voice_question:
+        if audio_recording:
             st.caption("Yapay zekâ ile yazıya çevrildi · Bitig")
     with st.chat_message("assistant", avatar=BOT_AVATAR):
         answer = ""

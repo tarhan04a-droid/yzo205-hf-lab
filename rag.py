@@ -118,6 +118,8 @@ class SearchResult:
     expanded: int = 0
 
     def breadcrumb(self, used_count: int | None = None) -> str:
+        if not self.routes:
+            return "[Rota: aritmetik] → [A*: atlandı]"
         route = " + ".join(LABELS[name] for name in self.routes)
         count = len(self.passages) if used_count is None else used_count
         return f"[Rota: {route}] → [A*: {count} parça · {self.elapsed_ms:.0f}ms]"
@@ -264,8 +266,19 @@ def candidate_cost(candidate: Candidate, query: set[str], name: str | None) -> f
     return priority_cost(total, candidate.extra)
 
 
+# Match only complete arithmetic questions. A factual question containing a
+# number (for example, a year or population) still uses the regular router.
+ARITHMETIC_QUERY = re.compile(
+    r"\s*[-+−]?\s*[0-9]{1,8}(?:\s*[+\-−*/×÷]\s*[-+−]?\s*[0-9]{1,8})+"
+    r"\s*(?:=\s*|(?:kaç(?:tır)?|nedir|ne eder)\s*)?[?.!]?\s*",
+    re.IGNORECASE,
+)
+
+
 def search(question: str, top_k: int = 2, documents: Iterable[Passage] = ()) -> SearchResult:
     started = time.perf_counter()
+    if ARITHMETIC_QUERY.fullmatch(question):
+        return SearchResult((), (), 0.0, [])
     routes = choose_routes(question)
     match = match_expression(question)
     query = set(terms(question))
