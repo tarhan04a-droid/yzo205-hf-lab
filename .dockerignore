@@ -16,3 +16,5 @@
 !ui/*.txt
 !.streamlit/
 !.streamlit/config.toml
+
+!ui/voice-reference.wav

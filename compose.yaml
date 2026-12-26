@@ -29,6 +29,8 @@ services:
       - --flash-attn
       - 'on'
       - --no-repack
+      - --sleep-idle-seconds
+      - ${LLAMA_IDLE_SECONDS:-3}
       - --batch-size
       - '256'
       - --ubatch-size

@@ -56,13 +56,13 @@ if "chat_documents" not in st.session_state:
 
 def prompt_token_count(messages: list[dict[str, str]]) -> int:
     template = requests.post(
-        f"{MODEL_ENDPOINT}/apply-template", json={"messages": messages}, timeout=(10, 30)
+        f"{MODEL_ENDPOINT}/apply-template", json={"messages": messages}, timeout=(10, 90)
     )
     template.raise_for_status()
     tokens = requests.post(
         f"{MODEL_ENDPOINT}/tokenize",
         json={"content": template.json()["prompt"], "add_special": True, "parse_special": True},
-        timeout=(10, 30),
+        timeout=(10, 90),
     )
     tokens.raise_for_status()
     return len(tokens.json()["tokens"])
@@ -157,6 +157,19 @@ def inference_lock():
     return threading.Lock()
 
 
+
+def wait_for_bilge_sleep() -> None:
+    """Give Bilge time to release its weights while no chat is generating."""
+    deadline = time.monotonic() + 6
+    while time.monotonic() < deadline:
+        try:
+            props = requests.get(f"{MODEL_ENDPOINT}/props", timeout=(2, 3))
+            if props.ok and props.json().get("is_sleeping"):
+                return
+        except (requests.RequestException, ValueError):
+            return
+        time.sleep(0.3)
+
 def queue_speech(index: int, text: str) -> None:
     question = st.session_state.messages[index - 1]["content"] if index > 0 else ""
     emotion, intensity = choose_emotion(question, text)
@@ -176,18 +189,24 @@ def render_answer(index: int, text: str, trace: str = "") -> None:
     speech = st.session_state.get("speech")
     if speech and speech[0] == index:
         autoplay = st.session_state.pop("speech_autoplay", None) == index
+        if autoplay:
+            st.session_state.speech_playback = st.session_state.get("speech_playback", 0) + 1
+        playback = st.session_state.get("speech_playback", 0)
         # Inline WAV avoids the Streamlit media endpoint's range/gzip conflict.
         encoded_audio = base64.b64encode(speech[1]).decode("ascii")
         autoplay_attribute = " autoplay" if autoplay else ""
         st.html(
-            f'<audio controls{autoplay_attribute} preload="auto" '
-            f'style="width:100%" src="data:audio/wav;base64,{encoded_audio}"></audio>'
+            f'<audio id="allomaze-speech-{playback}"{autoplay_attribute} preload="auto" '
+            f'style="display:none" src="data:audio/wav;base64,{encoded_audio}"></audio>'
         )
         if len(speech) > 2:
             st.caption(f"Duygu: {speech[2]} · Ses üretimi: {speech[3]:.1f} sn")
     if st.button("Tekrar oku" if speech and speech[0] == index else "Sesli oku",
                  key=f"speak_{index}", disabled=voice_busy):
-        queue_speech(index, text)
+        if speech and speech[0] == index:
+            st.session_state.speech_autoplay = index
+        else:
+            queue_speech(index, text)
         st.rerun()
     if st.session_state.get("speech_error") == index:
         st.warning("Sesli yanıt üretilemedi. Tekrar deneyebilirsin.")
@@ -269,6 +288,7 @@ if voice_busy:
         show_voice_progress(None, "Ses sırası bekleniyor")
         with inference_lock():
             started = time.monotonic()
+            wait_for_bilge_sleep()
             audio = synthesize(text, emotion, intensity, show_voice_progress)
             elapsed = time.monotonic() - started
         st.session_state.speech = (index, audio, emotion, elapsed)

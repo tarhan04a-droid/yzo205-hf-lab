@@ -5,14 +5,15 @@ import re
 import subprocess
 import tempfile
 import time
-from collections.abc import Callable
 import wave
+from collections.abc import Callable
 from pathlib import Path
 
 MODEL_DIR = Path(os.environ.get("VOICE_MODEL_DIR", "/voice-models"))
 THREADS = int(os.environ.get("VOICE_THREADS", "2"))
 MAX_AUDIO_BYTES = 10 * 1024 * 1024
 BITIG_MODEL = MODEL_DIR / "ggml/ggml-bitig-large-v1.0-q8_0.bin"
+VOICE_REFERENCE = Path(__file__).parent / "ui" / "voice-reference.wav"
 
 
 def transcribe(audio: bytes) -> str:
@@ -46,12 +47,12 @@ def transcribe(audio: bytes) -> str:
 
 
 EMOTIONS = {
-    "Üzgün": "soft, sad and restrained narrator",
-    "Sakin": "calm, soothing narrator",
-    "Nötr": "natural, balanced narrator",
-    "Neşeli": "warm, cheerful narrator",
-    "Şakacı": "playful, lightly teasing, friendly narrator",
-    "Heyecanlı": "energetic, enthusiastic narrator",
+    "Üzgün": "gently sad",
+    "Sakin": "calm",
+    "Nötr": "neutral",
+    "Neşeli": "cheerful",
+    "Şakacı": "lightly playful",
+    "Heyecanlı": "enthusiastic",
 }
 
 
@@ -85,12 +86,17 @@ def synthesize(text: str, emotion: str = "Nötr", intensity: int = 2,
         prompt = Path(directory) / "text.txt"
         tone = EMOTIONS.get(emotion, EMOTIONS["Nötr"])
         strength = {1: "subtle", 2: "natural", 3: "expressive"}.get(intensity, "natural")
-        prompt.write_text(f"({tone}; {strength} emotion; clear Turkish pronunciation)" + plain_text, encoding="utf-8")
+        # The reference fixes the single speaker identity; the brief prompt
+        # changes only delivery. A constant seed reduces stochastic variation.
+        prompt.write_text(f"({strength} {tone})" + plain_text, encoding="utf-8")
+        # Bound runaway repetition on tiny inputs without cutting normal speech.
+        max_frames = min(768, max(20, math.ceil(len(plain_text) * 6.25 / 7) + 20))
         command = ["/opt/llama/llama-tts", "-m", str(MODEL_DIR / "VoxCPM2-Q8_0.gguf"),
              "-mm", str(MODEL_DIR / "mmproj-VoxCPM2-BF16.gguf"), "-f", str(prompt),
              "-t", str(THREADS), "-tb", str(THREADS), "-ngl", "0", "--no-mmproj-offload",
              "-c", str(min(2048, max(512, len(plain_text) * 2))), "-fa", "on",
-             "-n", "768", "--output", str(output)]
+             "--tts-speaker-file", str(VOICE_REFERENCE), "--seed", "42", "--temp", "0.85",
+             "-n", str(max_frames), "--output", str(output)]
         # The native engine reports generated frames, but the final duration is
         # unknown until decoding ends. The bar is an estimate, capped at 90%.
         expected_frames = max(8, math.ceil(len(plain_text.split()) * 6.25 / 2.5))
