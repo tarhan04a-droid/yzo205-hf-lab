@@ -51,8 +51,10 @@ services:
       VOICE_THREADS: ${VOICE_THREADS:-2}
       WIKI_DB_PATH: ${WIKI_DB_PATH:-/data/allomaze_wiki.db}
       VOICE_MODEL_DIR: /voice-models
+      EXTRA_DOCS_DIR: /extra-docs
     volumes:
-      - ${WIKIPEDIA_DATA_DIR:-./data}:/data:ro
+      - ${WIKIPEDIA_DATA_DIR:-./data}:/data
+      - ./extra_docs:/extra-docs:ro
       - ${VOICE_DATA_DIR:-./voice-models}:/voice-models:ro
     depends_on:
       - model

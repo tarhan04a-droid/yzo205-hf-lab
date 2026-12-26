@@ -1,6 +1,7 @@
 """Disk-based multi-route retrieval and uniform-cost ranking for Allomaze."""
 from __future__ import annotations
 
+import hashlib
 import heapq
 import os
 import re
@@ -103,6 +104,7 @@ class Passage:
     source: str
     text: str
     url: str = ""
+    extra: bool = False
 
 
 @dataclass(frozen=True)
@@ -119,6 +121,54 @@ class SearchResult:
 
 
 WIKI_DB_PATH = Path(os.environ.get("WIKI_DB_PATH", "/data/allomaze_wiki.db"))
+EXTRA_DOCS_DIR = Path(os.environ.get("EXTRA_DOCS_DIR", Path(__file__).parent / "extra_docs"))
+
+
+def sync_extra_docs(db_path: Path = WIKI_DB_PATH, directory: Path = EXTRA_DOCS_DIR) -> int:
+    """Idempotently synchronize Markdown records into the existing four FTS5 tables."""
+    if not db_path.is_file() or not directory.is_dir():
+        return 0
+    records = []
+    digest = hashlib.sha256()
+    for file in sorted(directory.glob("*.md")):
+        content = file.read_text(encoding="utf-8-sig")
+        digest.update(file.name.encode("utf-8") + b"\0" + content.encode("utf-8"))
+        lines = content.splitlines()
+        heading = next((i for i, line in enumerate(lines) if line.startswith("# ")), None)
+        if heading is None:
+            raise ValueError(f"{file.name}: ilk başlık '# Başlık' biçiminde olmalı.")
+        title = clean_text(lines[heading][2:])
+        body = "\n".join(lines[heading + 1:])
+        text = clean_text(body[:1500])
+        if not title or not text:
+            raise ValueError(f"{file.name}: başlık ve metin gerekli.")
+        records.append((file.name, title, body, text))
+
+    fingerprint = digest.hexdigest()
+    # A read-only comparison avoids acquiring a write lock on normal questions.
+    with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        existing = db.execute("SELECT value FROM metadata WHERE key='extra_digest'").fetchone()
+    if existing and existing[0] == fingerprint:
+        return len(records)
+
+    with closing(sqlite3.connect(db_path, timeout=15)) as db:
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            existing = db.execute("SELECT value FROM metadata WHERE key='extra_digest'").fetchone()
+            if existing and existing[0] == fingerprint:
+                return len(records)
+            db.execute("CREATE TABLE IF NOT EXISTS extra_records (route TEXT NOT NULL, article_rowid INTEGER NOT NULL, filename TEXT NOT NULL, PRIMARY KEY(route, article_rowid))")
+            for route in ROUTES:
+                db.execute(f"DELETE FROM {route} WHERE rowid IN (SELECT article_rowid FROM extra_records WHERE route=?)", (route,))
+            db.execute("DELETE FROM extra_records")
+            for filename, title, body, text in records:
+                for route in article_routes(title, body):
+                    cursor = db.execute(f"INSERT INTO {route}(title,text) VALUES (?,?)", (title, text))
+                    db.execute("INSERT INTO extra_records VALUES (?,?,?)", (route, cursor.lastrowid, filename))
+            db.executemany("INSERT OR REPLACE INTO metadata VALUES (?,?)",
+                           [("extra_digest", fingerprint), ("extra_docs", len(records))])
+    return len(records)
+
 
 
 def wikipedia_count() -> int:
@@ -156,7 +206,7 @@ def focused_passage(question: str, passage: Passage, max_words: int = 80) -> Pas
         score += hit[start + max_words - 1] - hit[start - 1]
         if score > best_score:
             best_score, best_start = score, start
-    return Passage(passage.source, " ".join(tokens[best_start:best_start + max_words]), passage.url)
+    return Passage(passage.source, " ".join(tokens[best_start:best_start + max_words]), passage.url, passage.extra)
 
 
 def match_expression(question: str) -> str:
@@ -193,21 +243,43 @@ def search(question: str, top_k: int = 2, documents: Iterable[Passage] = ()) -> 
 
     # The heap models root -> selected route -> article. The route edge is zero;
     # candidate edges use non-negative costs, so popping gives uniform-cost order.
-    frontier: list[tuple[float, str, str, str]] = []
+    frontier: list[tuple[float, str, str, str, bool]] = []
     if WIKI_DB_PATH.is_file():
         with closing(sqlite3.connect(WIKI_DB_PATH.resolve().as_uri() + "?mode=ro", uri=True)) as db:
             db.execute("PRAGMA cache_size=-8192")
-            for route in routes:  # Only fixed, allowlisted table names are interpolated.
-                for title, text, rank in db.execute(
-                    f"SELECT title, text, bm25({route}, 6.0, 1.0) "
-                    f"FROM {route} WHERE {route} MATCH ? ORDER BY bm25({route}, 6.0, 1.0) LIMIT 32",
+            has_extras = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='extra_records'").fetchone() is not None
+            for route in routes:
+                # Fetch the ordinary FTS candidates plus the small set of matching
+                # custom records, even if a common query pushes them out of the top 32.
+                rows = db.execute(
+                    f"SELECT rowid,title,text,bm25({route},6.0,1.0) FROM {route} "
+                    f"WHERE {route} MATCH ? ORDER BY bm25({route},6.0,1.0) LIMIT 32",
                     (match,),
-                ):
+                ).fetchall()
+                extra_ids = set()
+                if has_extras:
+                    extra_rows = db.execute(
+                        f"SELECT {route}.rowid,{route}.title,{route}.text,bm25({route},6.0,1.0) "
+                        f"FROM {route} JOIN extra_records ON extra_records.article_rowid={route}.rowid "
+                        f"AND extra_records.route=? WHERE {route} MATCH ?",
+                        (route, match),
+                    ).fetchall()
+                    extra_ids = {row[0] for row in extra_rows}
+                    rows.extend(extra_rows)
+                processed = set()
+                for rowid, title, text, rank in rows:
+                    if rowid in processed:
+                        continue
+                    processed.add(rowid)
                     if len(query.intersection(terms(f"{title} {text}"))) < min(2, len(query)):
                         continue
+                    extra = rowid in extra_ids
                     cost = candidate_cost(title, text, rank, route, question)
-                    url = "https://tr.wikipedia.org/wiki/" + quote(title.replace(" ", "_"), safe="")
-                    heapq.heappush(frontier, (cost, title, text, url))
+                    if extra:
+                        # The bonus remains non-negative and only applies to lexical matches.
+                        cost = max(0.0, cost * 0.3 - 0.2)
+                    url = "" if extra else "https://tr.wikipedia.org/wiki/" + quote(title.replace(" ", "_"), safe="")
+                    heapq.heappush(frontier, (cost, title, text, url, extra))
 
     # Optional user-uploaded sources stay session-local, and participate in the same
     # ranking with conservative lexical relevance. They never modify the disk index.
@@ -222,16 +294,16 @@ def search(question: str, top_k: int = 2, documents: Iterable[Passage] = ()) -> 
         if not set(routes).intersection(article_routes(document.source, document.text)):
             continue
         cost = candidate_cost(document.source, document.text, -float(coverage), routes[0], question)
-        heapq.heappush(frontier, (cost, document.source, document.text, document.url))
+        heapq.heappush(frontier, (cost, document.source, document.text, document.url, document.extra))
 
     selected: list[Passage] = []
     seen: set[str] = set()
     while frontier and len(selected) < top_k:
-        _, title, text, url = heapq.heappop(frontier)
+        _, title, text, url, extra = heapq.heappop(frontier)
         key = title.casefold()
         if key in seen:
             continue
         seen.add(key)
-        selected.append(Passage(title, clean_text(text), url))
+        selected.append(Passage(title, clean_text(text), url, extra))
     return SearchResult(routes, tuple(item.source for item in selected),
                         (time.perf_counter() - started) * 1000, selected)

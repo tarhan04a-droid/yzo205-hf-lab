@@ -55,7 +55,8 @@ def synthesize(text: str) -> bytes:
         subprocess.run(
             ["/opt/llama/llama-tts", "-m", str(MODEL_DIR / "VoxCPM2-Q8_0.gguf"),
              "-mm", str(MODEL_DIR / "mmproj-VoxCPM2-BF16.gguf"), "-f", str(prompt),
-             "-t", str(THREADS), "-ngl", "0", "--no-mmproj-offload", "-c", "2048",
+             "-t", str(THREADS), "-tb", str(THREADS), "-ngl", "0", "--no-mmproj-offload",
+             "-c", str(min(2048, max(512, len(plain_text) * 2))), "-fa", "on",
              "-n", "768", "--output", str(output)],
             check=True, timeout=900, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
         )

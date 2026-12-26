@@ -1,3 +1,10 @@
+# Official CPU release libraries, used by the separate TTS module build.
+FROM python:3.12-slim AS tts-runtime
+ADD --checksum=sha256:20bc773e5520fd593df1cd7f51d9845f4b7e565296fbda940db739727358ba83 https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-ubuntu-x64.tar.gz /tmp/llama.tar.gz
+RUN mkdir -p /opt/llama \
+    && tar -xzf /tmp/llama.tar.gz -C /opt/llama --strip-components=1 \
+    && rm /tmp/llama.tar.gz
+
 # Build a standalone, CPU-only Turkish STT runner without PyTorch.
 FROM python:3.12-slim AS stt-build
 RUN apt-get update \
@@ -9,6 +16,19 @@ RUN mkdir -p /src/whisper \
     && cmake -S /src/whisper -B /src/whisper/build -DCMAKE_BUILD_TYPE=Release \
         -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DWHISPER_BUILD_TESTS=OFF \
     && cmake --build /src/whisper/build --target whisper-cli -j 2
+
+# Only the VoxCPM2 diffusion default changes: 10 -> 7 steps.
+# The Q8 language model and BF16 acoustic weights stay exactly the same.
+FROM stt-build AS tts-build
+COPY --from=tts-runtime /opt/llama /opt/llama
+ADD --checksum=sha256:81e1232e7d10e175aeb1fcde4457c8f560475883c227639f18e7a7d995039f19 https://github.com/ggml-org/llama.cpp/archive/refs/tags/b13368.tar.gz /tmp/llama-src.tar.gz
+COPY ui/mtmd-tts.CMakeLists.txt /src/mtmd-project/CMakeLists.txt
+RUN mkdir -p /src/llama \
+    && tar -xzf /tmp/llama-src.tar.gz -C /src/llama --strip-components=1 \
+    && sed -i 's/n_steps_default = 10;/n_steps_default = 7;/' /src/llama/tools/mtmd/models/models.h \
+    && grep -F 'n_steps_default = 7;' /src/llama/tools/mtmd/models/models.h \
+    && cmake -S /src/mtmd-project -B /src/mtmd-project/build -DCMAKE_BUILD_TYPE=Release \
+    && cmake --build /src/mtmd-project/build --target mtmd -j 2
 
 FROM python:3.12-slim
 
@@ -27,14 +47,13 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY --from=stt-build /src/whisper/build/bin/whisper-cli /opt/whisper/whisper-cli
-# CPU-only native VoxCPM2 runner, pinned and verified. The weights live on a volume.
-ADD --checksum=sha256:20bc773e5520fd593df1cd7f51d9845f4b7e565296fbda940db739727358ba83 https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-ubuntu-x64.tar.gz /tmp/llama.tar.gz
-RUN mkdir -p /opt/llama \
-    && tar -xzf /tmp/llama.tar.gz -C /opt/llama --strip-components=1 \
-    && rm /tmp/llama.tar.gz
+COPY --from=tts-runtime /opt/llama /opt/llama
+COPY --from=tts-build /src/mtmd-project/build/mtmd/libmtmd.so.1.2.0 /opt/llama/libmtmd.so.1.2.0
 ENV LD_LIBRARY_PATH=/opt/llama
 COPY app.py rag.py voice.py .
 COPY knowledge/ knowledge/
+COPY ui/ ui/
+COPY .streamlit/config.toml .streamlit/config.toml
 
 EXPOSE 8501
 CMD ["streamlit", "run", "app.py", "--server.address=0.0.0.0", "--server.port=8501", "--server.headless=true", "--server.maxUploadSize=10"]

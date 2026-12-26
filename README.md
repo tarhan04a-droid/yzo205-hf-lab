@@ -76,7 +76,7 @@ Allomaze, llama.cpp sohbet şablonunu ve modelin token sayacını kullanarak son
 ## Bonus özellikleri
 
 1. Bitig Large 1.0 Q8, Türkçe konuşma tanıma için özel olarak eğitilmiş yerel STT modelidir. Native whisper.cpp CPU çalıştırıcısı kullanır. Her ses kaydı ayrı bir süreçte çözülür ve süreç sonlandığında model belleği serbest kalır.
-2. **Yanıtı sesli oku**, Türkçe de destekleyen VoxCPM2'nin Q8_0 GGUF ve BF16 akustik ağırlıklarını CPU'da kullanır. Her istek ayrı llama-tts sürecinde çalışır. 2 vCPU'da üretim süresi uzun olabilir. Ağırlıklar disk üzerinde kalır ve ses tanıma, ses sentezi ve Bilge üretimi arasında kilit ile eşzamanlı yüksek bellek kullanımı sınırlandırılır.
+2. **Yanıtı sesli oku**, Türkçe de destekleyen VoxCPM2'nin Q8_0 GGUF ve BF16 akustik ağırlıklarını CPU'da kullanır. Her istek ayrı llama-tts sürecinde çalışır. VoxCPM2’nin aynı Q8/BF16 ağırlıklarını kullanarak 10 yerine 7 diffusion adımı ve giriş uzunluğuna göre bağlam kapasitesi uygulanır. Derleme sabit b13368 kaynak kodundan yalnız mtmd modülünü yeniler. 2 vCPU'da üretim süresi uzun olabilir. Ağırlıklar disk üzerinde kalır ve ses tanıma, ses sentezi ve Bilge üretimi arasında kilit ile eşzamanlı yüksek bellek kullanımı sınırlandırılır.
 3. Mikrofon HTTPS veya localhost üzerinden çalışır. HTTP üzerinden yüklenen ses dosyaları kullanılabilir.
 
 ## Canlı gösterim ve rapor
@@ -95,7 +95,7 @@ Allomaze, llama.cpp sohbet şablonunu ve modelin token sayacını kullanarak son
 
 `build_index.py` Hugging Face [wikimedia/wikipedia](https://huggingface.co/datasets/wikimedia/wikipedia) veri setinin `20231101.tr` bölümünü `streaming=True` ile okur. Başlık ve ilk 300 karakterdeki anahtar kelimeler makaleleri coğrafya, tarih ve bilim tablolarına yönlendirir. Genel tablo tüm makaleleri kapsar; konu tablolarıyla çoklu üyelik mümkündür. Her FTS5 satırı başlık ve ilk 1500 karakterden oluşturulur, 1.000 makalede bir batch commit yapılır. Veri setinin lisansı [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) ve GFDL olarak veri seti kartında belirtilmiştir. Vikipedi yazarlarına atıf gerekir.
 
-`rag.py` soruya göre en fazla iki FTS5 tablosu seçer. Anahtar kelime eşleşmesi yoksa genel tablo kullanılır. SQLite BM25 skorunu pozitif maliyete çevirir, başlıktaki adaşlık/belirsizlik, sorgu kapsamı ve kategori uyumuna göre cezalar ekler. Bir `heapq` kuyruğundan en düşük maliyetli benzersiz iki başlığı seçer. Yer adlarında tam ifade eşleştirmesi, yanlış adaşlıkları azaltır. Sonuç rotalar, makale başlıkları, milisaniye cinsinden süre ve temiz metinleri içerir. Streamlit her cevabın altında rota izini gösterir. Bilge'ye bağlam bütçesine göre en fazla iki kısa alıntı verilir.
+`rag.py` soruya göre en fazla iki FTS5 tablosu seçer. Anahtar kelime eşleşmesi yoksa genel tablo kullanılır. SQLite BM25 skorunu pozitif maliyete çevirir, başlıktaki adaşlık/belirsizlik, sorgu kapsamı ve kategori uyumuna göre cezalar ekler. Bir `heapq` kuyruğundan en düşük maliyetli benzersiz iki başlığı seçer. Yer adlarında tam ifade eşleştirmesi, yanlış adaşlıkları azaltır. Sonuç rotalar, makale başlıkları, milisaniye cinsinden süre ve temiz metinleri içerir. `extra_docs/*.md` dosyaları aynı dört FTS5 tablosuna eklenir, indeks satırları ayrı bir `extra_records` metadata tablosunda işaretlenir ve UCS sıralamasında öncelik alır. Dosya ekleme, güncelleme ve silme içeriğin özeti değiştiğinde uygulama tarafından otomatik olarak eşitlenir. İsteğe bağlı elle eşitleme: `python build_index.py --extras-only --output data/allomaze_wiki.db`. İlk `# Başlık` satırı başlık, devamındaki ilk 1500 karakter metindir. Streamlit her cevabın altında rota izini gösterir. Bilge'ye bağlam bütçesine göre en fazla iki kısa alıntı verilir.
 
 ### Veri ve ses modellerini hazırlama
 
@@ -109,7 +109,7 @@ docker compose build web
 docker compose up -d
 ```
 
-`WIKI_DB_PATH` konteyner içindeki indeks yoludur (varsayılan `/data/allomaze_wiki.db`). `WIKIPEDIA_DATA_DIR` ve `VOICE_DATA_DIR` sunucudaki salt okunur volume dizinlerini belirler. İndeks ve ağırlıklar Git veya Docker imajına dahil edilmez. Başlangıçta hazırlanan dosyalar haricinde çalışma zamanı internet gerektirmez.
+`WIKI_DB_PATH` konteyner içindeki indeks yoludur (varsayılan `/data/allomaze_wiki.db`). `WIKIPEDIA_DATA_DIR` ve `VOICE_DATA_DIR` sunucudaki volume dizinlerini belirler. Ses ağırlıkları salt okunur, veritabanı ek belge eşitlemesi için yazılabilir olarak bağlanır. `extra_docs/` uygulamaya salt okunur bağlanır. İndeks ve ağırlıklar Git veya Docker imajına dahil edilmez. Başlangıçta hazırlanan dosyalar haricinde çalışma zamanı internet gerektirmez.
 
 - [Bitig Large 1.0](https://huggingface.co/turkish-sa-asr/bitig-large-v1.0) · Apache 2.0, Q8 GGML; whisper.cpp v1.9.6. Makine tarafından üretilen transkriptler etiketlenir.
 - [VoxCPM2](https://huggingface.co/openbmb/VoxCPM2) · Apache 2.0; [ggml-org/VoxCPM2-GGUF](https://huggingface.co/ggml-org/VoxCPM2-GGUF), llama.cpp b13368 CPU.

@@ -9,3 +9,10 @@
 !knowledge/
 !knowledge/*.md
 !voice.py
+!ui/
+!ui/*.svg
+!ui/*.css
+!ui/*.html
+!ui/*.txt
+!.streamlit/
+!.streamlit/config.toml

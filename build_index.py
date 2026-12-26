@@ -5,15 +5,15 @@ import sqlite3
 from collections import Counter
 from pathlib import Path
 
-from datasets import load_dataset
-from rag import ROUTES, article_routes, clean_text
+from rag import ROUTES, article_routes, clean_text, sync_extra_docs
 
 DATASET = "wikimedia/wikipedia"
 CONFIG = "20231101.tr"
 BATCH_SIZE = 1000
 
 
-def build(output: Path) -> None:
+def build(output: Path, extra_docs: Path) -> None:
+    from datasets import load_dataset
     output = output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_suffix(".building")
@@ -57,6 +57,8 @@ def build(output: Path) -> None:
                        [("articles", total), ("dataset", DATASET), ("config", CONFIG),
                         *((route, counts[route]) for route in ROUTES)])
         db.commit()
+    extra_count = sync_extra_docs(temporary, extra_docs)
+    print(f"Indexed {extra_count} extra documents", flush=True)
     # Publish only a fully written database, keeping an existing index usable until then.
     os.replace(temporary, output)
     print(f"Completed {total:,} articles | {dict(counts)} | {output}", flush=True)
@@ -66,4 +68,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path,
                         default=Path(os.environ.get("WIKI_DB_PATH", "data/allomaze_wiki.db")))
-    build(parser.parse_args().output)
+    parser.add_argument("--extra-docs", type=Path, default=Path(__file__).parent / "extra_docs")
+    parser.add_argument("--extras-only", action="store_true", help="Synchronize extra docs without reloading Wikipedia")
+    args = parser.parse_args()
+    if args.extras_only:
+        if not args.output.is_file():
+            parser.error("Existing index is required for --extras-only")
+        print(f"Synchronized {sync_extra_docs(args.output, args.extra_docs)} extra documents")
+    else:
+        build(args.output, args.extra_docs)

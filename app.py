@@ -1,15 +1,18 @@
+import html
 import json
 import logging
 import os
 import subprocess
+import sqlite3
 import threading
+from contextlib import closing
 from collections.abc import Iterator
 from pathlib import Path
 
 import requests
 import streamlit as st
 
-from rag import Passage, local_passages, passages, search, wikipedia_count, focused_passage, place_phrase
+from rag import Passage, local_passages, passages, search, wikipedia_count, focused_passage, place_phrase, sync_extra_docs
 from voice import transcribe, synthesize
 
 MODEL_ENDPOINT = os.environ.get("MODEL_ENDPOINT", "http://model:8080").rstrip("/")
@@ -27,10 +30,15 @@ SYSTEM_PROMPT = (
 MAX_OUTPUT_TOKENS = int(os.environ.get("MODEL_MAX_TOKENS", "192"))
 LOGGER = logging.getLogger(__name__)
 
-st.set_page_config(page_title="Allomaze | YZO 205", page_icon="✦", layout="centered")
-st.title("Allomaze")
-st.caption("YZO 205 · Kıvılcım-Bilge-9B-Instruct-TR · Q4_K_M")
+UI_DIR = Path(__file__).parent / "ui"
+USER_AVATAR = str(UI_DIR / "bottle.svg")
+BOT_AVATAR = str(UI_DIR / "map.svg")
+MAZE = (UI_DIR / "maze.html").read_text(encoding="utf-8")
+st.set_page_config(page_title="Allomaze | YZO 205", page_icon="🗺️", layout="centered")
+st.html("<style>" + (UI_DIR / "theme.css").read_text(encoding="utf-8") + "</style>")
+st.html((UI_DIR / "header.html").read_text(encoding="utf-8"))
 st.markdown("[Bilge ile geliştirilmiştir](https://bilge.gov.tr/license). Bağımsız öğrenci projesi.")
+loading_slot = st.empty()
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
@@ -40,6 +48,8 @@ if "rag_traces" not in st.session_state:
     st.session_state.rag_traces = {}
 if "voice_messages" not in st.session_state:
     st.session_state.voice_messages = set()
+if "chat_documents" not in st.session_state:
+    st.session_state.chat_documents = {}
 
 
 def prompt_token_count(messages: list[dict[str, str]]) -> int:
@@ -148,15 +158,18 @@ def inference_lock():
 def render_answer(index: int, text: str, trace: str = "") -> None:
     st.markdown(text)
     if trace:
-        st.caption(trace)
+        st.html(f'<span class="allomaze-trace">{html.escape(trace)}</span>')
     play_now = st.button("Yanıtı sesli oku", key=f"speak_{index}")
     if play_now:
         try:
-            with st.spinner("Ses hazırlanıyor…"), inference_lock():
+            loading_slot.html(MAZE)
+            with inference_lock():
                 st.session_state.speech = (index, synthesize(text))
         except (OSError, ValueError, subprocess.SubprocessError):
             LOGGER.exception("VoxCPM2 synthesis failed")
             st.error("Sesli yanıt üretilemedi.")
+        finally:
+            loading_slot.empty()
     speech = st.session_state.get("speech")
     if speech and speech[0] == index:
         st.audio(speech[1], format="audio/wav", autoplay=play_now)
@@ -170,12 +183,19 @@ def bundled_knowledge() -> list[Passage]:
 
 voice_question = None
 knowledge = list(bundled_knowledge())
+try:
+    extra_count = sync_extra_docs()
+except (OSError, ValueError, sqlite3.Error):
+    LOGGER.exception("Extra document sync failed")
+    extra_count = 0
+    st.warning("Ek bilgi klasörü eşitlenemedi.")
 with st.sidebar:
     st.header("Sohbet")
     if st.button("Yeni sohbet", use_container_width=True):
         st.session_state.messages = []
         st.session_state.rag_traces = {}
         st.session_state.voice_messages = set()
+        st.session_state.chat_documents = {}
         st.session_state.pop("last_sources", None)
         st.session_state.pop("speech", None)
         st.session_state.voice_text = ""
@@ -196,13 +216,13 @@ with st.sidebar:
             continue
         remaining_bytes -= document.size
         knowledge.extend(passages(document.name, content))
-    st.caption(f"{wikipedia_count():,} Vikipedi makalesi · {len(knowledge)} ek belge parçası")
+    st.caption(f"{wikipedia_count():,} Vikipedi makalesi · {extra_count} kalıcı ek belge")
     st.caption("[Türkçe Vikipedi · 20231101.tr](https://huggingface.co/datasets/wikimedia/wikipedia) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) · GFDL")
     last_sources = st.session_state.get("last_sources", [])
     if last_sources:
         with st.expander("Son sorgunun kullanılan belgeleri"):
             for passage in last_sources:
-                st.text(passage.source)
+                st.text(passage.source + (" · ek belge" if passage.extra else ""))
                 if passage.url:
                     st.markdown(f"[Vikipedi makalesi]({passage.url})")
     st.divider()
@@ -211,16 +231,18 @@ with st.sidebar:
     uploaded = st.file_uploader("Ses dosyası yükle", type=["wav", "mp3", "m4a", "ogg", "flac"])
     audio = uploaded
     if st.button("Sesi yazıya çevir", disabled=audio is None, use_container_width=True):
-        with st.spinner("Ses çözümleniyor…"):
-            try:
-                with inference_lock():
-                    transcription = transcribe(audio.getvalue())
-                st.session_state.voice_text = transcription
-                if not transcription:
-                    st.warning("Anlaşılır konuşma bulunamadı. Tekrar deneyebilirsin.")
-            except Exception:
-                LOGGER.exception("Audio file transcription failed")
-                st.error("Ses dosyası çözümlenemedi. Daha kısa veya farklı bir dosya dene.")
+        loading_slot.html(MAZE)
+        try:
+            with inference_lock():
+                transcription = transcribe(audio.getvalue())
+            st.session_state.voice_text = transcription
+            if not transcription:
+                st.warning("Anlaşılır konuşma bulunamadı. Tekrar deneyebilirsin.")
+        except Exception:
+            LOGGER.exception("Audio file transcription failed")
+            st.error("Ses dosyası çözümlenemedi. Daha kısa veya farklı bir dosya dene.")
+        finally:
+            loading_slot.empty()
     st.text_area("Algılanan soru (yapay zekâ ile oluşturuldu)", key="voice_text", height=100)
     if st.button("Sesli soruyu gönder", disabled=not st.session_state.voice_text.strip(), use_container_width=True):
         voice_question = st.session_state.voice_text.strip()
@@ -228,7 +250,7 @@ with st.sidebar:
     st.caption("Bağlam sıkıştırma etkin · Son soru korunur, eski turlar modelin gerçek bağlam kapasitesine göre çıkarılır.")
 
 for index, message in enumerate(st.session_state.messages):
-    with st.chat_message(message["role"]):
+    with st.chat_message(message["role"], avatar=BOT_AVATAR if message["role"] == "assistant" else USER_AVATAR):
         if message["role"] == "assistant":
             render_answer(index, message["content"], st.session_state.rag_traces.get(index, ""))
         else:
@@ -236,47 +258,100 @@ for index, message in enumerate(st.session_state.messages):
             if index in st.session_state.voice_messages:
                 st.caption("Yapay zekâ ile yazıya çevrildi · Bitig")
 
-submission = st.chat_input("Allomaze'e bir soru sor…", accept_audio=True, audio_sample_rate=16000)
+submission = st.chat_input(
+    "Allomaze'e bir soru sor…", accept_audio=True, audio_sample_rate=16000,
+    accept_file="multiple", file_type=["txt", "md", "wav", "mp3", "m4a", "ogg", "flac"],
+    submit_mode="stop", key="allomaze_chat",
+)
 text_question = submission.text.strip() if submission else ""
-if submission and submission.audio:
-    with st.spinner("Ses çözümleniyor…"):
-        try:
-            with inference_lock():
-                spoken = transcribe(submission.audio.getvalue())
-            text_question = " ".join(part for part in (text_question, spoken) if part)
-            if not spoken:
-                st.warning("Anlaşılır konuşma bulunamadı. Tekrar deneyebilirsin.")
-        except Exception:
-            LOGGER.exception("Chat audio transcription failed")
-            st.error("Ses kaydı çözümlenemedi. Daha kısa bir kayıt dene.")
+audio_recording = submission.audio if submission else None
+if submission:
+    for uploaded_file in submission.files:
+        extension = Path(uploaded_file.name).suffix.lower()
+        if extension in {".txt", ".md"}:
+            uploaded_total = sum(len(value) for value in st.session_state.chat_documents.values())
+            previous = len(st.session_state.chat_documents.get(uploaded_file.name, b""))
+            if uploaded_total - previous + uploaded_file.size > 512 * 1024:
+                st.warning("Bilgi belgeleri toplamda 512 KB ile sınırlıdır.")
+                continue
+            try:
+                uploaded_file.getvalue().decode("utf-8-sig")
+            except UnicodeDecodeError:
+                st.warning(f"{uploaded_file.name}: UTF-8 metin gerekli.")
+                continue
+            st.session_state.chat_documents[uploaded_file.name] = uploaded_file.getvalue()
+            st.toast(f"{uploaded_file.name} sohbete eklendi.")
+        elif audio_recording is None:
+            audio_recording = uploaded_file
+        else:
+            st.warning("Bir seferde yalnızca bir ses kaydı işlenebilir.")
+
+for name, content in st.session_state.chat_documents.items():
+    knowledge.extend(passages(name, content.decode("utf-8-sig")))
+
+if audio_recording:
+    loading_slot.html(MAZE)
+    try:
+        with inference_lock():
+            spoken = transcribe(audio_recording.getvalue())
+        text_question = " ".join(part for part in (text_question, spoken) if part)
+        if not spoken:
+            st.warning("Anlaşılır konuşma bulunamadı. Tekrar deneyebilirsin.")
+    except Exception:
+        LOGGER.exception("Chat audio transcription failed")
+        st.error("Ses kaydı çözümlenemedi. Daha kısa bir kayıt dene.")
+    finally:
+        loading_slot.empty()
 question = (text_question or voice_question or "").strip()
 if question:
     user_message = {"role": "user", "content": question}
-    with st.chat_message("user"):
+    old_messages = list(st.session_state.messages)
+    user_index = len(old_messages)
+    st.session_state.messages.extend([user_message, {"role": "assistant", "content": ""}])
+    if audio_recording or voice_question:
+        st.session_state.voice_messages.add(user_index)
+    with st.chat_message("user", avatar=USER_AVATAR):
         st.markdown(question)
-        if (submission and submission.audio) or voice_question:
+        if audio_recording or voice_question:
             st.caption("Yapay zekâ ile yazıya çevrildi · Bitig")
-    with st.chat_message("assistant"):
+    with st.chat_message("assistant", avatar=BOT_AVATAR):
+        loading_slot.html(MAZE)
+        answer = ""
+        rag_result = None
+        evidence = []
+        completed = False
         try:
-            with st.spinner("Yanıt hazırlanıyor…"):
-                rag_result = search(question, top_k=2, documents=knowledge)
-                evidence = [focused_passage(question, Passage(passage.source, f"{passage.source}: {passage.text}", passage.url))
-                            for passage in rag_result.passages]
+            rag_result = search(question, top_k=2, documents=knowledge)
+            evidence = [focused_passage(question, Passage(passage.source, f"{passage.source}: {passage.text}", passage.url, passage.extra))
+                        for passage in rag_result.passages]
             if place_phrase(question) and not evidence:
                 answer = ("Bu yerin konumunu yerel bilgi kaynaklarımda doğrulayamadım. "
                           "Yer aldığı il veya bölgeyi biliyorsan belirtir misin?")
                 st.markdown(answer)
             else:
-                with inference_lock():
-                    answer = st.write_stream(stream_reply([*st.session_state.messages, user_message], evidence))
+                # Native Stop interrupts Streamlit. Persist each received token,
+                # and close the HTTP stream even when the user stops mid-response.
+                def tracked_stream():
+                    nonlocal_answer = st.session_state.messages[-1]
+                    with closing(stream_reply([*old_messages, user_message], evidence)) as stream:
+                        for chunk in stream:
+                            nonlocal_answer["content"] += chunk
+                            yield chunk
+                with inference_lock(), closing(tracked_stream()) as stream:
+                    answer = st.write_stream(stream)
             if not isinstance(answer, str) or not answer.strip():
                 raise RuntimeError("Model boş bir yanıt gönderdi. Tekrar dene.")
+            completed = True
         except (requests.RequestException, ValueError, RuntimeError) as error:
             st.error(f"Yanıt alınamadı: {error}")
-        else:
-            if (submission and submission.audio) or voice_question:
-                st.session_state.voice_messages.add(len(st.session_state.messages))
+        finally:
+            if isinstance(answer, str) and answer.strip():
+                st.session_state.messages[-1]["content"] = answer
+            elif not st.session_state.messages[-1]["content"]:
+                st.session_state.messages[-1]["content"] = "Yanıt durduruldu veya tamamlanamadı."
             st.session_state.last_sources = evidence
-            st.session_state.rag_traces[len(st.session_state.messages) + 1] = rag_result.breadcrumb(len(evidence))
-            st.session_state.messages.extend([user_message, {"role": "assistant", "content": answer}])
+            if rag_result:
+                st.session_state.rag_traces[user_index + 1] = rag_result.breadcrumb(len(evidence))
+            loading_slot.empty()
+        if completed:
             st.rerun()
