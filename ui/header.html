@@ -1,42 +1,74 @@
 <div class="allomaze-brand" lang="tr">
   <div class="allomaze-brand-copy">
     <div class="allomaze-model">YZO 205 · Bilge 9B · Q4_K_M</div>
-    <h1>Allomaze</h1>
+    <h1>Allo<em>maze</em></h1>
     <p>Bir soru yaz, sesini kaydet veya bir belge ekle.</p>
   </div>
-  <svg class="allomaze-map" aria-hidden="true" viewBox="0 0 480 300" fill="none">
+  <svg class="allomaze-map" aria-hidden="true" viewBox="0 0 900 310" fill="none" xmlns="http://www.w3.org/2000/svg">
     <defs>
-      <linearGradient id="am-ice" x2="1" y2="1">
-        <stop stop-color="#ebfcff"/>
-        <stop offset=".48" stop-color="#73ccff"/>
-        <stop offset="1" stop-color="#4080fa"/>
+      <radialGradient id="am-sky" cx=".72" cy=".71" r=".68" gradientTransform="translate(0 -.46) scale(1 1.65)">
+        <stop stop-color="#b4ffff"/><stop offset=".24" stop-color="#42bdfe"/>
+        <stop offset=".55" stop-color="#2055c6"/><stop offset="1" stop-color="#081838"/>
+      </radialGradient>
+      <linearGradient id="am-lake" x2="0" y2="1">
+        <stop stop-color="#67ddff"/><stop offset=".23" stop-color="#168bfa"/>
+        <stop offset=".63" stop-color="#0a41ad"/><stop offset="1" stop-color="#071d54"/>
       </linearGradient>
-      <linearGradient id="am-base" x2="1" y2="1">
-        <stop stop-color="#184fa8"/>
-        <stop offset=".55" stop-color="#102b60"/>
-        <stop offset="1" stop-color="#071739"/>
+      <linearGradient id="am-glass">
+        <stop stop-color="#96eaff"/><stop offset=".05" stop-color="#3cacf6"/>
+        <stop offset=".14" stop-color="#143aab"/><stop offset=".34" stop-color="#28aef5"/>
+        <stop offset=".63" stop-color="#0d5fc2"/><stop offset=".9" stop-color="#061759"/>
+        <stop offset="1" stop-color="#70efff"/>
+      </linearGradient>
+      <linearGradient id="am-chart" x2="1" y2=".25">
+        <stop stop-color="#a4f9ed"/><stop offset=".32" stop-color="#faffff"/>
+        <stop offset=".34" stop-color="#53b8e7"/><stop offset=".66" stop-color="#adeaf9"/>
+        <stop offset=".68" stop-color="#ecfffc"/><stop offset="1" stop-color="#8aeaff"/>
+      </linearGradient>
+      <linearGradient id="am-shadow">
+        <stop stop-color="#05142c"/><stop offset=".27" stop-color="#061733ee"/>
+        <stop offset=".56" stop-color="#06173500"/>
       </linearGradient>
     </defs>
-    <g stroke="#78beff" stroke-width=".8" opacity=".38">
-      <path d="M0 150 240 12 480 150 240 288Z" stroke-dasharray="3 6"/>
-      <path d="M0 120 300 295M0 180 300 5M180 295 480 120M180 5 480 180"/>
-      <path d="M18 66h12m-6-6v12M450 220h12m-6-6v12M429 54h12m-6-6v12M44 238h12m-6-6v12"/>
+    <path fill="url(#am-sky)" d="M0 0H900V310H0Z"/>
+    <circle cx="616" cy="133" r="103" fill="#acfbff" opacity=".16"/>
+    <circle cx="616" cy="133" r="89" fill="#d6ffff"/>
+    <g fill="#d5fbff">
+      <path d="M459 45l1 6 6 1-6 1-1 6-1-6-6-1 6-1zm262-25 1 4 4 1-4 1-1 4-1-4-4-1 4-1zm117 52 2 8 8 2-8 2-2 8-2-8-8-2 8-2z"/>
+      <circle cx="488" cy="106" r="1.8"/><circle cx="545" cy="36" r="1.5"/><circle cx="514" cy="71" r="1"/>
+      <circle cx="814" cy="46" r="1.5"/><circle cx="684" cy="37" r="1"/><circle cx="885" cy="18" r="1.8"/>
+      <circle cx="406" cy="24" r="1.6"/><circle cx="876" cy="104" r="1"/><circle cx="377" cy="97" r="1"/>
     </g>
-    <path d="M35 148v13l205 119 205-119v-13" fill="#102e75" stroke="#4d8de8"/>
-    <path d="M35 148 240 29 445 148 240 267Z" fill="url(#am-base)" stroke="#74cbff"/>
-    <g transform="matrix(.71 .41 -.71 .41 240 37)" stroke-linejoin="round">
-      <path class="am-route" d="M-16 225H45V165H105V195H165V105H135V45H225V75H285"
-            stroke="#a1ffeb" stroke-width="6" stroke-linecap="round"/>
+    <path fill="#4899ec" d="M270 215L465 112 491 130 508 127 567 164 622 174 696 163 813 119 900 143V231H270Z"/>
+    <path fill="#235ec6" d="M289 131L350 117 443 158 510 124 530 116 572 153 630 195 710 190 782 152 801 154 833 134 900 101V230H289Z"/>
+    <path fill="#95e6ff" d="M474 143L530 116 575 155 548 141 551 149 529 130 512 140 523 126Z"/>
+    <path fill="#103b94" d="M250 142L375 102 483 172 514 165 576 202 670 218 792 174 852 154 900 127V227H250Z"/>
+    <path fill="#091e55" d="M250 145L415 161 489 188 524 210 600 225H250ZM900 156L873 161 852 183 781 202 721 225H900Z"/>
+    <path fill="#082048" d="M503 84q14-2 19 6 6-11 21-11-14 5-20 17-7-9-20-12zm43-19q9-1 12 4 3-6 12-6-9 3-12 10-4-6-12-8z"/>
+    <path fill="url(#am-lake)" d="M0 221H900V310H0Z"/>
+    <path fill="#bbfbff" opacity=".72" d="M534 221h178l-76 4 27 3-93 2 36-5zm18 16 94-3-26 4 30 3-65 1zm15 15 70-3-39 5zm-44 15 68-2-35 4zm72 10 54-2-19 4z"/>
+    <path fill="#041b51" d="M532 232q146-27 296-5l-54 5 37 5-142 4z"/>
+    <g class="am-float">
+      <g transform="translate(678 163) rotate(54)">
+        <rect x="-19" y="-154" width="38" height="34" rx="5" fill="#ffad62" stroke="#ffedbd" stroke-width="2"/>
+        <path d="M-17-146h33v18h-33z" fill="#bc6034"/>
+        <path d="M-14-140h8m8-3h6m-11 6h15" stroke="#77391d" stroke-width="2"/>
+        <path d="M-21-127h42v48C21-52 63-63 63-15V101Q63 119 48 119H-48Q-63 119-63 101V-15C-63-63-21-52-21-79Z" fill="url(#am-glass)" stroke="#adffff" stroke-width="3"/>
+        <rect x="-27" y="-134" width="54" height="18" rx="5" fill="url(#am-glass)" stroke="#daffff" stroke-width="3"/>
+        <path d="M-14-108v25q0 21-16 28Q-55-43-55-18v82" stroke="white" stroke-width="5" stroke-linecap="round" opacity=".9"/>
+        <path d="M-43-16H43V95Q43 103 34 103H-36Q-43 103-43 95Z" fill="#032978" opacity=".55"/>
+        <g transform="translate(0 38) rotate(-89)">
+          <path d="M-54-25l36-13 36 13 36-13v65L18 40l-36-13-36 13Z" fill="url(#am-chart)" stroke="#ddffff" stroke-width="2"/>
+          <path d="M-44 17l21-24 20 14 29-21" stroke="#134fa7" stroke-width="4" stroke-linecap="round" stroke-dasharray="4 8"/>
+          <circle cx="26" cy="-14" r="7" fill="#fc7c42" stroke="white" stroke-width="2"/>
+        </g>
+        <path d="M-46-28Q-48-13-46 84M-38-36V8" stroke="white" stroke-width="6" stroke-linecap="round" opacity=".48"/>
+        <path d="M52-15V94Q52 109 36 109H-42" stroke="#56dafa" stroke-width="4" stroke-linecap="round"/>
+      </g>
     </g>
-    <g transform="matrix(.71 .41 -.71 .41 240 26)" stroke="url(#am-ice)" stroke-width="8" stroke-linejoin="round" stroke-linecap="square" class="am-walls">
-      <path d="M0 210V0H270V60M270 90V270H0V240H60V210H90V240H150M180 270V240H240V180H210V210H150M270 150H210V120H240V90M180 180V90H150M120 90V60M150 150H120V180H90M120 210V240M30 210H0M30 180V120H60V60H30V30H90V0M0 90H30M60 150H90V90H120M90 60V30H150M180 0V30H240V60M150 60H210V120M90 120H120"/>
-    </g>
-    <g transform="translate(389 153)">
-      <ellipse rx="21" ry="10" stroke="#9fffea" opacity=".6"/>
-      <ellipse rx="11" ry="5" fill="#90fce9"/>
-      <path d="M0-4C-7-16-19-27-19-39a19 19 0 1 1 38 0C19-27 7-16 0-4Z" fill="#89ffe6" stroke="#edffff" stroke-width="2"/>
-      <circle cy="-39" r="7" fill="#0a3d62"/>
-    </g>
-    <circle cx="69" cy="123" r="6" fill="#ecffff" stroke="#76ffe5" stroke-width="3"/>
+    <path fill="#1054ba" d="M462 227q47-17 104 1t118 1l-47 15-95-1z"/>
+    <path d="M478 223q41-9 88 5t118 1m27-6 54-1m-199 24 72-2m100 19 68-2m-361 14 35-1m343-41 61-2m-222 52 33-1" stroke="#a4fbff" stroke-width="2" stroke-linecap="round"/>
+    <path d="M494 260l58-2m147-3 46-2m-111 40 79-3m93-40 35-1m-354 44 66-2m215-16 94-3" stroke="#49afff" stroke-width="3"/>
+    <path fill="url(#am-shadow)" d="M0 0H900V310H0Z"/>
   </svg>
 </div>
