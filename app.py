@@ -17,7 +17,7 @@ import streamlit as st
 from rag import (Passage, SearchResult, arithmetic_expression, calculate_arithmetic,
                  local_passages, passages, search, wikipedia_count, focused_passage,
                  old_name_phrase, place_phrase, sync_extra_docs)
-from voice import choose_emotion, detect_language, transcribe_with_language, synthesize
+from voice import choose_emotion, detect_language, prefetch_voice_weights, transcribe_with_language, synthesize
 
 MODEL_ENDPOINT = os.environ.get("MODEL_ENDPOINT", "http://model:8080").rstrip("/")
 MODEL_NAME = os.environ.get("MODEL_NAME", "allomaze")
@@ -46,6 +46,16 @@ UI_DIR = Path(__file__).parent / "ui"
 USER_AVATAR = str(UI_DIR / "bottle.svg")
 BOT_AVATAR = str(UI_DIR / "map.svg")
 st.set_page_config(page_title="Allomaze | YZO 205", page_icon="🗺️", layout="centered")
+
+
+@st.cache_resource(show_spinner=False)
+def start_voice_prefetch() -> threading.Thread:
+    worker = threading.Thread(target=prefetch_voice_weights, name="voice-page-cache", daemon=True)
+    worker.start()
+    return worker
+
+
+start_voice_prefetch()
 st.html("<style>" + (UI_DIR / "theme.css").read_text(encoding="utf-8") + "</style>")
 st.html((UI_DIR / "header.html").read_text(encoding="utf-8"))
 st.caption("[Bilge ile geliştirilmiştir](https://bilge.gov.tr/license). Bağımsız öğrenci projesi.")

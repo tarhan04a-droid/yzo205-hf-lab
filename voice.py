@@ -1,4 +1,5 @@
 """Launch speech recognition/synthesis in short-lived subprocesses on CPU."""
+import logging
 import math
 import os
 import re
@@ -18,6 +19,24 @@ MAX_AUDIO_BYTES = 10 * 1024 * 1024
 BITIG_MODEL = MODEL_DIR / "ggml/ggml-bitig-large-v1.0-q8_0.bin"
 VOICE_REFERENCE = Path(__file__).parent / "ui" / "voice-reference.wav"
 WHISPER_SMALL_MODEL = MODEL_DIR / "ggml/ggml-small-q5_1.bin"
+
+
+def prefetch_voice_weights() -> None:
+    """Read speech weights into reclaimable OS page cache at idle I/O priority."""
+    weights = [MODEL_DIR / "VoxCPM2-Q8_0.gguf", MODEL_DIR / "mmproj-VoxCPM2-BF16.gguf"]
+    started = time.monotonic()
+    try:
+        subprocess.run(
+            ["nice", "-n", "10", "ionice", "-c", "3", "cat", *map(str, weights)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=True,
+            timeout=300,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        logging.getLogger(__name__).warning("Voice page-cache prefetch failed: %s", error)
+    else:
+        logging.getLogger(__name__).info("Voice page cache prefetched in %.1fs", time.monotonic() - started)
 
 
 @lru_cache(maxsize=1)
