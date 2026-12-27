@@ -250,8 +250,9 @@ with st.sidebar:
         for key in ("last_sources", "speech", "speech_autoplay", "speech_error", "pending_voice"):
             st.session_state.pop(key, None)
         st.rerun()
-    st.subheader("Seslendirme")
-    st.caption("Türkçe / English · Yanıtın altındaki Sesli oku düğmesiyle seslendirme başlatılır.")
+    with st.container(key="voice_card"):
+        st.subheader("Seslendirme")
+        st.caption("Türkçe / English · Yanıtın altındaki Sesli oku düğmesiyle seslendirme başlatılır.")
     with st.expander("Bilgi kaynakları"):
         files = st.file_uploader("Bilgi belgesi ekle", type=["txt", "md"],
                                  accept_multiple_files=True, disabled=voice_busy)
