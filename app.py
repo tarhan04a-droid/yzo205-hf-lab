@@ -43,9 +43,10 @@ MAX_OUTPUT_TOKENS = int(os.environ.get("MODEL_MAX_TOKENS", "192"))
 LOGGER = logging.getLogger(__name__)
 
 UI_DIR = Path(__file__).parent / "ui"
-USER_AVATAR = str(UI_DIR / "bottle.svg")
-BOT_AVATAR = str(UI_DIR / "map.svg")
-st.set_page_config(page_title="Allomaze | YZO 205", page_icon="🗺️", layout="centered")
+USER_AVATAR = str(UI_DIR / "bird.svg")
+BOT_AVATAR = str(UI_DIR / "cat.svg")
+st.set_page_config(page_title="Allomaze | YZO 205", page_icon=BOT_AVATAR, layout="centered",
+                   initial_sidebar_state="collapsed")
 
 
 @st.cache_resource(show_spinner=False)
@@ -56,9 +57,12 @@ def start_voice_prefetch() -> threading.Thread:
 
 
 start_voice_prefetch()
-st.html("<style>" + (UI_DIR / "theme.css").read_text(encoding="utf-8") + "</style>")
+theme = (UI_DIR / "theme.css").read_text(encoding="utf-8")
+for asset in ("duet", "wordmark"):
+    encoded = base64.b64encode((UI_DIR / f"{asset}.svg").read_bytes()).decode("ascii")
+    theme = theme.replace(f"@{asset}@", f"data:image/svg+xml;base64,{encoded}")
+st.html(f"<style>{theme}</style>")
 st.html((UI_DIR / "header.html").read_text(encoding="utf-8"))
-st.caption("[Bilge ile geliştirilmiştir](https://bilge.gov.tr/license). Bağımsız öğrenci projesi.")
 voice_busy = st.session_state.get("pending_voice") is not None
 voice_progress_slot = None
 if voice_busy:
@@ -282,18 +286,6 @@ with st.sidebar:
         st.caption("[Türkçe Vikipedi · 20231101.tr](https://huggingface.co/datasets/wikimedia/wikipedia) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) · GFDL")
     st.caption("16K bağlam · Yerel A* RAG")
 
-starter = ""
-if not st.session_state.messages and not voice_busy:
-    with st.container(key="starter_questions"):
-        st.subheader("Örnek sorular", anchor=False)
-        for icon, prompt in (
-            ("landscape", "Ağrı Dağı kaç metre yüksekliğinde?"),
-            ("water", "Nemrut Krater Gölü nerede?"),
-            ("sailing", "Müsellim Geçidi hangi iki kara parçasını ayırır?"),
-        ):
-            if st.button(prompt, icon=f":material/{icon}:", width="stretch"):
-                starter = prompt
-
 for index, message in enumerate(st.session_state.messages):
     with st.chat_message(message["role"], avatar=BOT_AVATAR if message["role"] == "assistant" else USER_AVATAR):
         if message["role"] == "assistant":
@@ -304,7 +296,7 @@ for index, message in enumerate(st.session_state.messages):
                 st.caption("Yapay zekâ ile yazıya çevrildi · Bitig / Whisper")
 
 submission = st.chat_input(
-    "Ses üretiliyor…" if voice_busy else "Allomaze'e bir soru sor…", accept_audio=True, audio_sample_rate=16000,
+    "Ses üretiliyor…" if voice_busy else "Mesajını yaz…", accept_audio=True, audio_sample_rate=16000,
     accept_file="multiple", file_type=["txt", "md", "wav", "mp3", "m4a", "ogg", "flac"],
     submit_mode="disable" if voice_busy else "stop", disabled=voice_busy, key="allomaze_chat",
 )
@@ -341,7 +333,7 @@ if voice_busy:
         st.session_state.pop("pending_voice", None)
     st.rerun()
 
-text_question = submission.text.strip() if submission else starter
+text_question = submission.text.strip() if submission else ""
 audio_recording = submission.audio if submission else None
 if submission:
     for uploaded_file in submission.files:

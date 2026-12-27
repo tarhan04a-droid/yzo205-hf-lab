@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 262">
+ <ellipse cx="258" cy="234" rx="204" ry="14" fill="#f1d9b5"/>
+ <g stroke="#302321" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+  <!-- A curled tail and a striped coat -->
+  <path fill="#ff763b" d="M133 225Q48 250 42 183C41 133 102 137 87 172Q84 182 73 178Q64 178 76 192Q88 202 129 194Z"/>
+  <path fill="none" d="M49 161L65 171M46 203L66 194M69 225L80 207"/>
+  <path fill="#ff763b" d="M117 211Q89 177 118 123L124 50Q125 41 134 46L185 78Q209 69 233 78L276 43Q287 36 287 49L291 122C319 181 287 225 229 232L132 232Q100 230 117 211Z"/>
+  <path fill="#ffb09e" stroke="none" d="M137 97L140 63L168 84ZM250 85L273 63L275 99Z"/>
+  <path fill="#302321" stroke="none" d="M188 76Q194 118 201 75M207 74Q217 122 221 75M229 77Q233 113 241 72M107 149Q159 157 106 161M105 174Q155 180 109 186"/>
+  <path fill="#fff4da" stroke="none" d="M154 225C161 186 193 186 201 157C207 131 242 131 251 156Q266 185 268 214Q247 230 213 228Z"/>
+  <g fill="#302321" stroke="none">
+   <ellipse cx="185" cy="131" rx="7" ry="11"/><ellipse cx="264" cy="128" rx="7" ry="11"/>
+   <path d="M217 146Q217 139 234 143Q241 145 228 154Q224 156 217 146"/>
+  </g>
+  <path fill="none" d="M211 159Q220 168 227 153Q234 166 243 157M146 148L94 138M147 163L95 171M278 151L317 141M279 162L315 169"/>
+  <path fill="#ff763b" d="M165 212C152 189 120 206 130 225Q137 239 168 233Q180 232 175 217M228 211C211 193 187 206 192 226Q198 237 232 234Q245 233 239 216"/>
+  <path fill="none" stroke-width="3" d="M143 221L145 232M156 220L158 234M206 222L208 233M220 221L221 233"/>
+  <!-- Reply -->
+  <path fill="none" d="M384 205L377 232H363M405 204L402 232H388"/>
+  <path fill="#53bba7" d="M372 129Q352 108 368 108Q375 108 382 128Q378 98 395 105Q405 111 394 129C440 128 430 186 467 166Q466 181 447 191L463 194Q454 205 432 203C404 232 335 218 343 175Q346 140 372 129Z"/>
+  <path fill="#ffcb4c" d="M345 155L323 166L344 174Z"/>
+  <circle cx="367" cy="155" r="5" fill="#302321" stroke="none"/>
+  <path fill="#178876" d="M389 170Q406 166 424 187C405 209 373 184 389 170Z" stroke-width="4"/>
+  <path fill="none" d="M316 119L327 131M331 110L337 127M347 112L346 123"/>
+  <!-- Hand-inked speech balloon -->
+  <path fill="#fffefa" d="M372 78C316 78 321 13 397 12C475 10 478 76 393 78L371 93Z"/>
+  <g fill="#302321" stroke="none"><circle cx="367" cy="46" r="6"/><circle cx="393" cy="45" r="6"/><circle cx="419" cy="44" r="6"/></g>
+  <path fill="#ffcb4c" stroke-width="3.5" d="M62 72Q65 93 82 95Q65 99 61 120Q58 99 41 96Q58 93 62 72ZM472 102Q475 118 488 120Q474 123 471 137Q469 123 455 120Q469 117 472 102Z"/>
+ </g>
+</svg>
