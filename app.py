@@ -48,7 +48,7 @@ BOT_AVATAR = str(UI_DIR / "map.svg")
 st.set_page_config(page_title="Allomaze | YZO 205", page_icon="🗺️", layout="centered")
 st.html("<style>" + (UI_DIR / "theme.css").read_text(encoding="utf-8") + "</style>")
 st.html((UI_DIR / "header.html").read_text(encoding="utf-8"))
-st.markdown("[Bilge ile geliştirilmiştir](https://bilge.gov.tr/license). Bağımsız öğrenci projesi.")
+st.caption("[Bilge ile geliştirilmiştir](https://bilge.gov.tr/license). Bağımsız öğrenci projesi.")
 voice_busy = st.session_state.get("pending_voice") is not None
 voice_progress_slot = None
 if voice_busy:
@@ -216,7 +216,7 @@ def render_answer(index: int, text: str, trace: str = "") -> None:
         if len(speech) > 2:
             st.caption(f"Duygu: {speech[2]} · Ses üretimi: {speech[3]:.1f} sn")
     if st.button("Tekrar oku" if speech and speech[0] == index else "Sesli oku",
-                 key=f"speak_{index}", disabled=voice_busy):
+                 key=f"speak_{index}", icon=":material/volume_up:", disabled=voice_busy):
         if speech and speech[0] == index:
             st.session_state.speech_autoplay = index
         else:
@@ -239,8 +239,8 @@ except (OSError, ValueError, sqlite3.Error):
     extra_count = 0
     st.warning("Ek bilgi klasörü eşitlenemedi.")
 with st.sidebar:
-    st.header("Allomaze")
-    if st.button("＋ Yeni sohbet", use_container_width=True, disabled=voice_busy):
+    st.header("Allomaze", anchor=False)
+    if st.button("Yeni sohbet", icon=":material/add:", width="stretch", disabled=voice_busy):
         st.session_state.messages = []
         st.session_state.rag_traces = {}
         st.session_state.voice_messages = set()
@@ -251,8 +251,8 @@ with st.sidebar:
             st.session_state.pop(key, None)
         st.rerun()
     with st.container(key="voice_card"):
-        st.subheader("Seslendirme")
-        st.caption("Türkçe / English · Yanıtın altındaki Sesli oku düğmesiyle seslendirme başlatılır.")
+        st.subheader("Seslendirme", anchor=False)
+        st.caption("Türkçe veya İngilizce yanıtları dinlemek için “Sesli oku”ya bas.")
     with st.expander("Bilgi kaynakları"):
         files = st.file_uploader("Bilgi belgesi ekle", type=["txt", "md"],
                                  accept_multiple_files=True, disabled=voice_busy)
@@ -271,6 +271,18 @@ with st.sidebar:
         st.caption(f"{wikipedia_count():,} Vikipedi makalesi · {extra_count} kalıcı ek belge")
         st.caption("[Türkçe Vikipedi · 20231101.tr](https://huggingface.co/datasets/wikimedia/wikipedia) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) · GFDL")
     st.caption("16K bağlam · Yerel A* RAG")
+
+starter = ""
+if not st.session_state.messages and not voice_busy:
+    with st.container(key="starter_questions"):
+        st.subheader("Örnek sorular", anchor=False)
+        for icon, prompt in (
+            ("landscape", "Ağrı Dağı kaç metre yüksekliğinde?"),
+            ("water", "Nemrut Krater Gölü nerede?"),
+            ("sailing", "Müsellim Geçidi hangi iki kara parçasını ayırır?"),
+        ):
+            if st.button(prompt, icon=f":material/{icon}:", width="stretch"):
+                starter = prompt
 
 for index, message in enumerate(st.session_state.messages):
     with st.chat_message(message["role"], avatar=BOT_AVATAR if message["role"] == "assistant" else USER_AVATAR):
@@ -319,7 +331,7 @@ if voice_busy:
         st.session_state.pop("pending_voice", None)
     st.rerun()
 
-text_question = submission.text.strip() if submission else ""
+text_question = submission.text.strip() if submission else starter
 audio_recording = submission.audio if submission else None
 if submission:
     for uploaded_file in submission.files:
