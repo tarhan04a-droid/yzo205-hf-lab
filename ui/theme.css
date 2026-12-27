@@ -23,13 +23,16 @@
   padding-bottom: 9rem;
   container-type: inline-size;
 }
+[data-testid="stMainBlockContainer"]:not(:has([data-testid="stChatMessage"])) {
+  padding-bottom: 1.5rem;
+}
 .duet {
   display: flex;
   flex-direction: column;
   justify-content: center;
   align-items: center;
   text-align: center;
-  min-height: max(0px, calc(100svh - 14rem));
+  min-height: max(0px, calc(100svh - 15rem));
 }
 .duet-scene {
   width: min(100%, 61svh, 30rem);
