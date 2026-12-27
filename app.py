@@ -58,7 +58,7 @@ def start_voice_prefetch() -> threading.Thread:
 
 start_voice_prefetch()
 theme = (UI_DIR / "theme.css").read_text(encoding="utf-8")
-for asset in ("duet", "wordmark"):
+for asset in ("duet", "wordmark", "cat", "bird"):
     encoded = base64.b64encode((UI_DIR / f"{asset}.svg").read_bytes()).decode("ascii")
     theme = theme.replace(f"@{asset}@", f"data:image/svg+xml;base64,{encoded}")
 st.html(f"<style>{theme}</style>")
