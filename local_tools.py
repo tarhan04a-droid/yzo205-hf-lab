@@ -5,13 +5,21 @@ from decimal import Decimal, localcontext
 from fractions import Fraction
 
 # Arithmetic is evaluated locally using a bounded AST. The allowlist excludes
-# names, function calls, attributes and executable code.
+# names, function calls, attribute lookup and executable code.
 def arithmetic_expression(question: str) -> str | None:
     expression = question.strip().casefold()
     expression = re.sub(r"^(?:what is|what's|how much is|calculate|compute|hesapla)\s+", "", expression)
-    expression = re.sub(r"\s*(?:kaç(?:tır)?|nedir|ne eder|equals)\s*[?.!]*$", "", expression)
-    expression = expression.rstrip(" ?!=.")
+    expression = re.sub(r"\s*(?:kaç(?:tır)?|(?:sonucu\s+)?nedir|ne eder|equals)\s*[?.!]*$", "", expression)
+    expression = re.sub(r"\s+(?:hesapla|hesaplar mısın|kaç eder)\s*[?.!]*$", "", expression)
+    expression = expression.rstrip(" ?=.")
+    expression = re.sub(r"^(?:factorial of|faktöriyel)\s+([0-9]+)$", r"\1!", expression)
+    expression = re.sub(r"^(?:factorial|faktöriyel)\(([0-9]+)\)$", r"\1!", expression)
+    expression = re.sub(r"(?<=\d)\s*(?:faktöriyel(?:i|ini)?|factorial)\b", "!", expression)
     expression = expression.translate(str.maketrans("×÷−,", "*/-.")).replace("^", "**")
+    # Preserve postfix factorial. Even invalid numeric requests stay on the
+    # deterministic path so a model cannot invent a result on a parse error.
+    if "!" in expression and re.fullmatch(r"[0-9+*/().!\s-]+", expression):
+        return expression
     if not expression or len(expression) > 128:
         return None
     if not re.fullmatch(r"[0-9+*/().\s-]+", expression) or "//" in expression:
@@ -31,6 +39,19 @@ def arithmetic_expression(question: str) -> str | None:
 
 def calculate_arithmetic(expression: str) -> str:
     """Return the exact result when possible, without calling the language model."""
+    if "!" in expression:
+        if (len(expression) > 128 or not re.fullmatch(r"[0-9+*/().!\s-]+", expression)
+                or re.search(r"!\s*!|\d{9}", expression)):
+            raise ValueError("Unsupported factorial expression")
+        expression = re.sub(r"(?<![\d.])0+(?=\d)", "", expression)
+        # An internal AST marker gives ! postfix precedence, including (a+b)!.
+        # No attribute lookup, eval or generated code is executed.
+        expression = expression.replace("!", " .factorial")
+    try:
+        root = ast.parse(expression, mode="eval").body
+    except SyntaxError as error:
+        raise ValueError("Invalid expression") from error
+
     def evaluate(node: ast.AST) -> Fraction:
         result = compute(node)
         if max(result.numerator.bit_length(), result.denominator.bit_length()) > 4096:
@@ -38,6 +59,11 @@ def calculate_arithmetic(expression: str) -> str:
         return result
 
     def compute(node: ast.AST) -> Fraction:
+        if isinstance(node, ast.Attribute) and node.attr == "factorial":
+            operand = evaluate(node.value)
+            if operand.denominator != 1 or not 0 <= operand <= 500:
+                raise ValueError("Factorial argument out of range")
+            return Fraction(math.factorial(operand.numerator))
         if isinstance(node, ast.Constant) and type(node.value) in (int, float):
             return Fraction(ast.get_source_segment(expression, node))
         if isinstance(node, ast.UnaryOp):
@@ -62,7 +88,7 @@ def calculate_arithmetic(expression: str) -> str:
                     return left ** right.numerator
         raise ValueError("Unsupported arithmetic operation")
 
-    result = evaluate(ast.parse(expression, mode="eval").body)
+    result = evaluate(root)
     if result.denominator == 1:
         return str(result.numerator)
     denominator = result.denominator

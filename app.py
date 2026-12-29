@@ -393,7 +393,7 @@ with st.sidebar:
         technical_panel()
     with st.expander("Araçlar", icon=":material/category:"):
         st.caption("Python · Örnek mesajlar")
-        st.code("hesapla (15+3)/7\ngrafik sin(x)\nx^2 grafiğini çiz\ndaire çiz\nçiz bir yelkenli", language=None)
+        st.code("200!\nhesapla (15+3)/7\ngrafik sin(x)\nx^2 grafiğini çiz\ndaire çiz\nçiz bir yelkenli", language=None)
         st.caption("Basit şekiller ve grafikler doğrudan çizilir. Diğer çizimlerde Bilge şekil önerir. Dosyayı SVG olarak indirebilirsin.")
         st.caption("Mikrofon · Türkçe ve İngilizce. Yanıtı dinlemek için Sesli oku’yu seç.")
     with st.expander("Ayarlar", icon=":material/settings:"):
@@ -575,13 +575,18 @@ if question:
                 st.session_state.rag_traces[user_index + 1] = "Python · SVG"
             elif expression is not None:
                 # Numeric expressions do not wake Bilge or search any FTS table.
-                st.session_state.rag_traces[user_index + 1] = "Python · Aritmetik"
+                trace = "Python · math.factorial" if "!" in expression else "Python · Aritmetik"
+                st.session_state.rag_traces[user_index + 1] = trace
                 try:
                     answer = calculate_arithmetic(expression)
                 except ZeroDivisionError:
                     answer = "Division by zero is undefined." if language == "en" else "Sıfıra bölme tanımsızdır."
                 except ValueError:
                     answer = "This arithmetic operation is unsupported." if language == "en" else "Bu matematik işlemi desteklenmiyor."
+                    if "!" in expression:
+                        answer = ("Check the expression. Use a single ! with an integer from 0 to 500."
+                                  if language == "en" else
+                                  "İfadeyi kontrol et. Faktöriyel için 0–500 arasında bir tam sayı ve tek ! kullan.")
                 st.markdown(answer)
             else:
                 rag_result = search(question, top_k=2, documents=knowledge)

@@ -125,6 +125,7 @@ Ses ağırlıklarını başlangıçta önceden okuma kapalıdır.
 
 | Mesaj | İşlem |
 | --- | --- |
+| 200! veya 200 faktöriyel | Python math.factorial ile tam sonuç (0–500) |
 | hesapla (3,5+2)^2 | Kesirlerle Python aritmetiği |
 | grafik sin(x) | Radyan cinsinden fonksiyon |
 | x^2 grafiğini çiz | Sabit aralıkta SVG grafiği |
