@@ -111,3 +111,19 @@
  .fresh .jewel {height:36vh;margin:auto}
  .fresh .aircraft {display:block}
 }
+
+/* Replace only the runner, preserving the native Stop and overflow controls. */
+.stApp [data-testid="stStatusWidgetRunningIcon"] {
+  position:relative; flex:none; width:32px; height:32px;
+  background:none; color:transparent; pointer-events:none;
+}
+.stApp [data-testid="stStatusWidgetRunningIcon"] > * {opacity:0}
+.stApp [data-testid="stStatusWidgetRunningIcon"]::before {
+  content:""; position:absolute; inset:0; background:url("@metal@") center/contain no-repeat;
+}
+@keyframes bilge-turn {to {transform:rotate(45deg)}}
+@media(prefers-reduced-motion:no-preference) {
+  .stApp:not(:has(.reduced)) [data-testid="stStatusWidgetRunningIcon"]::before {
+    animation:bilge-turn 1.8s ease-in-out infinite alternate;
+  }
+}
