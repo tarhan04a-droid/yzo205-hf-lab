@@ -139,18 +139,30 @@
  clip-path:polygon(0 70%,24% 70%,24% 50%,48% 50%,48% 28%,72% 28%,72% 0,100% 0,100% 100%,0 100%)}
 .bilge-usage {
  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;
- border-top:1px solid var(--rule);padding:15px 0 6px;font-variant-numeric:tabular-nums
+ border-top:1px solid var(--rule);padding:18px 0 8px;font-variant-numeric:tabular-nums;
+ background:linear-gradient(var(--rule),var(--rule)) center 56% / 1px 66% no-repeat
 }
-.usage-item {display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center}
-.usage-item strong {font-size:13px;font-weight:650}
+.usage-item {display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center}
+.usage-item strong {font-size:13px;font-weight:650;letter-spacing:.01em}
 .usage-item small {font-size:12px;color:var(--muted)}
-.usage-item b {font-size:15px;font-weight:700}
-.usage-ring {display:grid;place-items:center;width:32px;height:32px;margin-bottom:5px;color:var(--ink)}
+.usage-item b {font-size:19px;font-weight:800;letter-spacing:-.035em;color:var(--accent)}
+.usage-ring {
+ display:grid;place-items:center;width:46px;height:46px;margin-bottom:7px;border-radius:50%;
+ background:linear-gradient(145deg,var(--surface),var(--paper));
+ box-shadow:inset 0 0 0 1px var(--rule),0 3px 5px #44121112;
+ --chrome:conic-gradient(#b9b7b5,#ede8e4 14%,#aaa5a2 33%,#e5deda 52%,#aaa5a2 76%,#eeeae6 91%,#b9b7b5)
+}
+.stApp:has(.night) .usage-ring {--chrome:conic-gradient(#666160,#413f40,#817977,#424042,#666160)}
 .usage-ring::before,.usage-ring::after {content:"";grid-area:1/1}
 .usage-ring::before {
  width:100%;height:100%;border-radius:50%;
- background:conic-gradient(from -90deg,currentColor var(--fill),var(--rule) 0);
- mask:radial-gradient(closest-side,transparent 80%,black 84% 96%,transparent 100%)
+ background:conic-gradient(#98000d,#e60012 calc(var(--fill) * .7),#ff4b42 var(--fill),transparent var(--fill)),var(--chrome);
+ mask:radial-gradient(closest-side,transparent 78%,black 81% 97%,transparent 100%)
 }
-.usage-ring::after {width:9px;height:9px;background:currentColor;transform:rotate(45deg);border-radius:1px}
+.usage-ring::after {
+ width:14px;height:14px;transform:rotate(45deg);
+ background:linear-gradient(135deg,#ff8471,#eb0012 42%,#98000d 43%,#580004);
+ box-shadow:inset 1px 1px #ffffff91,inset -1px -1px #680008,2px 2px 3px #65000b29;
+ outline:1px solid var(--rule);outline-offset:2px
+}
 @media(forced-colors:active){.usage-ring {display:none}}
