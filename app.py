@@ -14,7 +14,7 @@ from pathlib import Path
 import requests
 import streamlit as st
 
-from local_tools import (SCENE_PROMPT, arithmetic_expression, calculate_arithmetic,
+from local_tools import (MAX_FACTORIAL, SCENE_PROMPT, arithmetic_expression, calculate_arithmetic,
                          drawing_request, plot_svg, scene_svg)
 from rag import (Passage,
                  local_passages, passages, search, wikipedia_count, focused_passage,
@@ -230,6 +230,7 @@ def illustrate(subject):
 
 
 st.session_state.setdefault("drawings", {})
+st.session_state.setdefault("calculations", {})
 
 
 def render_answer(index: int, text: str, trace: str = "") -> None:
@@ -240,6 +241,10 @@ def render_answer(index: int, text: str, trace: str = "") -> None:
     if index in st.session_state.interrupted:
         st.warning("Yanıt tamamlanmadı.")
         return
+    exact = st.session_state.calculations.get(index)
+    if exact:
+        st.download_button("Tam sonucu indir · TXT", exact, "allomaze.txt", "text/plain",
+                           key=f"exact_{index}", on_click="ignore")
     graphic = st.session_state.drawings.get(index)
     if graphic:
         st.image(graphic, width="stretch")
@@ -299,7 +304,7 @@ state.setdefault("interrupted", set())
 state.setdefault("metrics", {})
 state.setdefault("window", 20)
 FIELDS = ("messages", "rag_traces", "voice_messages", "chat_documents",
-          "message_languages", "drawings", "interrupted", "metrics")
+          "message_languages", "drawings", "calculations", "interrupted", "metrics")
 
 
 def switch_chat(target=None, rewrite=None):
@@ -315,7 +320,7 @@ def switch_chat(target=None, rewrite=None):
         source = state.archive[state.chat].copy()
         end = len(state.messages) - 2
         source["messages"] = state.messages[:end]
-        for key in ("drawings", "message_languages", "rag_traces"):
+        for key in ("drawings", "calculations", "message_languages", "rag_traces"):
             source[key] = {i: v for i, v in state[key].items() if i < end}
         for key in ("voice_messages", "interrupted"):
             source[key] = {i for i in state[key] if i < end}
@@ -579,14 +584,22 @@ if question:
                 st.session_state.rag_traces[user_index + 1] = trace
                 try:
                     answer = calculate_arithmetic(expression)
+                    if len(answer) > 512:
+                        state.calculations[user_index + 1] = answer
+                        if answer.lstrip("-").isdigit():
+                            count = len(answer.lstrip("-"))
+                            label = f"{count} digits" if language == "en" else f"{count} basamak"
+                        else:
+                            label = "Exact result in TXT" if language == "en" else "Tam sonuç TXT dosyasında"
+                        answer = f"{label} · {answer[:24]}…{answer[-12:]}"
                 except ZeroDivisionError:
                     answer = "Division by zero is undefined." if language == "en" else "Sıfıra bölme tanımsızdır."
                 except ValueError:
                     answer = "This arithmetic operation is unsupported." if language == "en" else "Bu matematik işlemi desteklenmiyor."
                     if "!" in expression:
-                        answer = ("Check the expression. Use a single ! with an integer from 0 to 500."
+                        answer = (f"Check syntax and size. Use one ! per integer (0–{MAX_FACTORIAL})."
                                   if language == "en" else
-                                  "İfadeyi kontrol et. Faktöriyel için 0–500 arasında bir tam sayı ve tek ! kullan.")
+                                  f"İfade veya sonuç sınırı aşıldı ya da biçim hatalı. 0–{MAX_FACTORIAL} arası her tam sayı için tek ! kullan.")
                 st.markdown(answer)
             else:
                 rag_result = search(question, top_k=2, documents=knowledge)

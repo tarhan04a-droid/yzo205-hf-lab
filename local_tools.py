@@ -4,6 +4,10 @@ import re
 from decimal import Decimal, localcontext
 from fractions import Fraction
 
+MAX_FACTORIAL = 10_000
+FACTORIAL_BITS = 120_000
+
+
 # Arithmetic is evaluated locally using a bounded AST. The allowlist excludes
 # names, function calls, attribute lookup and executable code.
 def arithmetic_expression(question: str) -> str | None:
@@ -39,6 +43,7 @@ def arithmetic_expression(question: str) -> str | None:
 
 def calculate_arithmetic(expression: str) -> str:
     """Return the exact result when possible, without calling the language model."""
+    bit_limit = FACTORIAL_BITS if "!" in expression else 4096
     if "!" in expression:
         if (len(expression) > 128 or not re.fullmatch(r"[0-9+*/().!\s-]+", expression)
                 or re.search(r"!\s*!|\d{9}", expression)):
@@ -54,14 +59,14 @@ def calculate_arithmetic(expression: str) -> str:
 
     def evaluate(node: ast.AST) -> Fraction:
         result = compute(node)
-        if max(result.numerator.bit_length(), result.denominator.bit_length()) > 4096:
+        if max(result.numerator.bit_length(), result.denominator.bit_length()) > bit_limit:
             raise ValueError("Result too large")
         return result
 
     def compute(node: ast.AST) -> Fraction:
         if isinstance(node, ast.Attribute) and node.attr == "factorial":
             operand = evaluate(node.value)
-            if operand.denominator != 1 or not 0 <= operand <= 500:
+            if operand.denominator != 1 or not 0 <= operand <= MAX_FACTORIAL:
                 raise ValueError("Factorial argument out of range")
             return Fraction(math.factorial(operand.numerator))
         if isinstance(node, ast.Constant) and type(node.value) in (int, float):
@@ -90,7 +95,10 @@ def calculate_arithmetic(expression: str) -> str:
 
     result = evaluate(root)
     if result.denominator == 1:
-        return str(result.numerator)
+        # Exact integer conversion without changing Python's process-wide digit limit.
+        return format(Decimal(result.numerator), "f")
+    if max(result.numerator.bit_length(), result.denominator.bit_length()) > 4096:
+        return format(Decimal(result.numerator), "f") + "/" + format(Decimal(result.denominator), "f")
     denominator = result.denominator
     for factor in (2, 5):
         while denominator % factor == 0:

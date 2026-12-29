@@ -125,7 +125,7 @@ Ses ağırlıklarını başlangıçta önceden okuma kapalıdır.
 
 | Mesaj | İşlem |
 | --- | --- |
-| 200! veya 200 faktöriyel | Python math.factorial ile tam sonuç (0–500) |
+| 200! veya 200 faktöriyel | Python math.factorial ile tam sonuç (0–10000) |
 | hesapla (3,5+2)^2 | Kesirlerle Python aritmetiği |
 | grafik sin(x) | Radyan cinsinden fonksiyon |
 | x^2 grafiğini çiz | Sabit aralıkta SVG grafiği |
@@ -133,7 +133,7 @@ Ses ağırlıklarını başlangıçta önceden okuma kapalıdır.
 | çiz bir yelkenli | Bilge tarafından önerilen basit şekillerin doğrulanması ve SVG üretimi |
 
 Aritmetikte sayı başına 8 basamak, 128 karakter, tam sayı üslerinde ±32 ve ara sonuçlarda
-4096 bit sınırı vardır. Grafikler x için ±10, y için ±12 aralığında örneklenir.
+4096 bit sınırı vardır. Faktöriyel içeren ifadelerde ara sonuç sınırı 120.000 bittir. Üs alma için 4096 bit sınırı korunur. 512 karakteri aşan sonuçlarda sohbet yalnızca önizlemeyi içerir. Tam değer oturum boyunca TXT olarak indirilebilir. Grafikler x için ±10, y için ±12 aralığında örneklenir.
 Çarpma işaretini açıkça yaz. sin, cos, log, exp, sqrt, abs ve pi kullanılabilir.
 Grafik örneklemesi çok hızlı değişimleri ve süreksizlikleri kaçırabilir.
 Python serbest kod çalıştırmaz. Şematik çizimlerin doğruluğu modelin önerdiği koordinatlara bağlıdır.
