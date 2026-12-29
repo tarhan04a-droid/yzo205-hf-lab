@@ -166,3 +166,8 @@
  outline:1px solid var(--rule);outline-offset:2px
 }
 @media(forced-colors:active){.usage-ring {display:none}}
+.bilge-usage .total-ring::after {
+ transform:none;width:20px;height:20px;outline:none;box-shadow:none;
+ background:linear-gradient(115deg,#98000d,#ff342d);
+ clip-path:polygon(0 0,100% 0,100% 15%,25% 15%,64% 50%,25% 85%,100% 85%,100% 100%,0 100%,0 85%,41% 50%,0 15%)
+}

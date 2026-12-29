@@ -143,6 +143,7 @@ Teknik paneldeki sistem belleği Linux /proc/meminfo verisidir, tek başına mod
 
 Saat ve tarih tarayıcıdaki cihazdan alınır. Saat bilgisini sunucuya gönderen bir zamanlayıcı yoktur.
 Yan menüdeki bağlam, son Bilge isteğinin girdi ve çıktı tokenlarını içerir.
-KV · Q8_0 göstergesi tek model yuvasının yanıt sonundaki token sayısıdır.
-Sayaç yoksa yaklaşık değer ≈ ile gösterilir. Son üretilen tokenın henüz modele geri verilmediği varsayılır.
-Bu, ayrılan RAM miktarını veya uyku sırasındaki doluluğu ölçmez. Yeniden kullanılan token sayısı ayrı raporlanır.
+Toplam token, açık sohbetin her turunda Bilge tarafından bildirilen girdi ve çıktı toplamıdır.
+Yeniden gönderilen bağlam her istekte sayılır. Kullanımı raporlanmayan kesintiler ve salt Python işlemleri eklenmez.
+Yeni sohbet sıfırdan başlar. Düzenleme ve yeniden üretmede önceki sürüm kendi sayacını korur.
+Kısa selamlaşmalar ve hâl hatır mesajları doğrudan sohbet modeline gider.

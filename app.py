@@ -204,12 +204,7 @@ def stream_reply(messages: list[dict[str, str]], evidence: list[Passage], langua
             usage = chunk.get("usage")
             if isinstance(usage, dict):
                 st.session_state.metrics.update(usage)
-                details = usage.get("prompt_tokens_details")
-                if isinstance(details, dict) and isinstance(details.get("cached_tokens"), int):
-                    st.session_state.metrics["reused"] = details["cached_tokens"]
-            timings = chunk.get("timings")
-            if isinstance(timings, dict) and isinstance(timings.get("cache_n"), int):
-                st.session_state.metrics["reused"] = timings["cache_n"]
+                record_usage(usage)
             choices = chunk.get("choices", [])
             if not choices:
                 continue
@@ -265,7 +260,9 @@ def illustrate(subject):
                          {"role": "user", "content": subject}]}, timeout=(10, 180))
         response.raise_for_status()
     try:
-        return scene_svg(json.loads(response.json()["choices"][0]["message"]["content"])["shapes"])
+        body = response.json()
+        record_usage(body.get("usage") or {})
+        return scene_svg(json.loads(body["choices"][0]["message"]["content"])["shapes"])
     except (KeyError, IndexError, TypeError, RecursionError) as error:
         raise ValueError from error
 
@@ -343,9 +340,10 @@ state.setdefault("serial", 0)
 state.setdefault("chat", 0)
 state.setdefault("interrupted", set())
 state.setdefault("metrics", {})
+state.setdefault("ledger", {})
 state.setdefault("window", 20)
 FIELDS = ("messages", "rag_traces", "voice_messages", "chat_documents",
-          "message_languages", "drawings", "calculations", "interrupted", "metrics")
+          "message_languages", "drawings", "calculations", "interrupted", "metrics", "ledger")
 
 
 def switch_chat(target=None, rewrite=None):
@@ -361,7 +359,7 @@ def switch_chat(target=None, rewrite=None):
         source = state.archive[state.chat].copy()
         end = len(state.messages) - 2
         source["messages"] = state.messages[:end]
-        for key in ("drawings", "calculations", "message_languages", "rag_traces"):
+        for key in ("drawings", "calculations", "message_languages", "rag_traces", "ledger"):
             source[key] = {i: v for i, v in state[key].items() if i < end}
         for key in ("voice_messages", "interrupted"):
             source[key] = {i for i in state[key] if i < end}
@@ -380,65 +378,40 @@ def switch_chat(target=None, rewrite=None):
     st.rerun()
 
 
-def capture_kv_snapshot(metrics):
-    """Read only occupancy counters while the single inference lock is held."""
-    try:
-        response = requests.get(f"{MODEL_ENDPOINT}/slots", timeout=(1, 2))
-        if not response.ok:
-            return
-        slots = response.json()
-        if not isinstance(slots, list) or len(slots) != 1 or not isinstance(slots[0], dict):
-            return
-        slot = slots[0]
-        for key in ("n_tokens", "n_past", "n_tokens_cached", "tokens_cached"):
-            count = slot.get(key)
-            if type(count) is int and 0 <= count <= metrics.get("capacity", 0):
-                metrics["kv_tokens"] = count
-                break
-    except (requests.RequestException, ValueError):
-        return
+def token_count(usage):
+    if all(type(usage.get(k)) is int and usage[k] >= 0 for k in ("prompt_tokens", "completion_tokens")):
+        return usage["prompt_tokens"] + usage["completion_tokens"]
+    total = usage.get("total_tokens")
+    return total if type(total) is int and total >= 0 else None
+
+
+def record_usage(usage):
+    # The final usage chunk may be repeated. Each assistant turn has one key.
+    count = token_count(usage)
+    if count is not None:
+        state.ledger[len(state.messages) - 1] = count
 
 
 def usage_panel():
-    metrics = state.metrics
-    limit = metrics.get("capacity")
-    ready = type(limit) is int and limit > 0 and "seconds" in metrics
-
-    def meter(label, count, approximate=False):
-        valid = ready and type(count) is int and count >= 0
-        prefix = "≈ " if approximate else ""
-        ratio = 100 * count / limit if valid else 0
-        percent = prefix + f"%{ratio:.1f}".replace(".", ",") if valid else "—"
-        value = prefix + f"{count:,} / {limit:,}".replace(",", ".") if valid else "Veri yok"
-        desc = f"{label} · {value} token" if valid else f"{label} · {value}"
-        return (
-            f'<div class="usage-item" title="{desc}">'
-            f'<span class="usage-ring" aria-hidden="true" style="--fill:{min(100, ratio):.4f}%"></span>'
-            f'<strong>{label}</strong><b>{percent}</b><small>{value}</small></div>'
-        )
-
-    used = metrics.get("total_tokens")
-    if used is None and all(type(metrics.get(k)) is int for k in ("prompt_tokens", "completion_tokens")):
-        used = metrics["prompt_tokens"] + metrics["completion_tokens"]
-    kv = metrics.get("kv_tokens")
-    estimated = ready and kv is None and type(used) is int and 0 < used <= limit
-    if estimated:
-        # Single sequence, no sliding past the budget. The last sampled token
-        # normally has not been fed back to the decoder when generation ends.
-        kv = used - 1
-    st.caption("Son Bilge yanıtı · token" if ready else "Bağlam ve önbellek")
-    st.html('<div class="bilge-usage">' + meter("Bağlam", used)
-            + meter("KV · Q8_0", kv, estimated) + '</div>')
-    if not ready:
-        st.caption("İlk Bilge yanıtıyla güncellenir.")
-        return
-    reused = metrics.get("reused")
-    if type(reused) is int and reused >= 0:
-        st.caption(f"Önbellekten yeniden kullanılan · {reused} token")
-    if estimated:
-        st.caption("KV tahmini · son yanıtın token sayısından son üretilen token çıkarıldı.")
-    elif kv is None:
-        st.caption("Sunucu KV doluluğunu bildirmedi.")
+    limit = state.metrics.get("capacity")
+    used = token_count(state.metrics)
+    ready = type(limit) is int and limit > 0 and used is not None
+    ratio = 100 * used / limit if ready else 0
+    percent = f"%{ratio:.1f}".replace(".", ",") if ready else "—"
+    value = f"{used:,} / {limit:,}".replace(",", ".") if ready else "Veri yok"
+    total = f"{sum(state.ledger.values()):,}".replace(",", ".")
+    st.html(f"""
+        <div class="bilge-usage">
+          <div class="usage-item" title="Son Bilge yanıtı · {value} token">
+            <span class="usage-ring" aria-hidden="true" style="--fill:{min(100, ratio):.4f}%"></span>
+            <strong>Bağlam</strong><b>{percent}</b><small>{value}</small>
+          </div>
+          <div class="usage-item" title="Bu sohbette modelin bildirdiği toplam token">
+            <span class="usage-ring total-ring" aria-hidden="true" style="--fill:0%"></span>
+            <strong>Toplam token</strong><b>{total}</b><small>Girdi + çıktı</small>
+          </div>
+        </div>
+    """)
 
 
 def technical_panel():
@@ -759,7 +732,6 @@ if question:
                         started = time.monotonic()
                         answer = st.write_stream(stream)
                         state.metrics["seconds"] = time.monotonic() - started
-                        capture_kv_snapshot(state.metrics)
             if not isinstance(answer, str) or not answer.strip():
                 raise RuntimeError("Model boş bir yanıt gönderdi. Tekrar dene.")
             state.interrupted.discard(user_index + 1)
