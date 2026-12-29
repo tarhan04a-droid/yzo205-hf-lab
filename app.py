@@ -19,7 +19,7 @@ from local_tools import (SCENE_PROMPT, arithmetic_expression, calculate_arithmet
 from rag import (Passage,
                  local_passages, passages, search, wikipedia_count, focused_passage,
                  old_name_phrase, place_phrase, sync_extra_docs)
-from voice import choose_emotion, detect_language, prefetch_voice_weights, transcribe_with_language, synthesize
+from voice import choose_emotion, detect_language, transcribe_with_language, synthesize
 
 MODEL_ENDPOINT = os.environ.get("MODEL_ENDPOINT", "http://model:8080").rstrip("/")
 MODEL_NAME = os.environ.get("MODEL_NAME", "allomaze")
@@ -45,26 +45,23 @@ MAX_OUTPUT_TOKENS = int(os.environ.get("MODEL_MAX_TOKENS", "192"))
 LOGGER = logging.getLogger(__name__)
 
 UI_DIR = Path(__file__).parent / "ui"
-USER_AVATAR = str(UI_DIR / "bird.svg")
-BOT_AVATAR = str(UI_DIR / "cat.svg")
-st.set_page_config(page_title="Allomaze | YZO 205", page_icon=BOT_AVATAR, layout="centered",
-                   initial_sidebar_state="collapsed")
+USER_AVATAR = ":material/person:"
+BOT_AVATAR = str(UI_DIR / "mark.svg")
+st.set_page_config(page_title="Allomaze · Bilge", page_icon=BOT_AVATAR, layout="wide",
+                   initial_sidebar_state="auto")
 
 
-@st.cache_resource(show_spinner=False)
-def start_voice_prefetch() -> threading.Thread:
-    worker = threading.Thread(target=prefetch_voice_weights, name="voice-page-cache", daemon=True)
-    worker.start()
-    return worker
+@st.cache_data(show_spinner=False)
+def stylesheet(css, mark, metal):
+    for name, asset in (("mark", mark), ("metal", metal)):
+        uri = "data:image/svg+xml;base64," + base64.b64encode(asset).decode("ascii")
+        css = css.replace(f"@{name}@", uri)
+    return css
 
 
-start_voice_prefetch()
-theme = (UI_DIR / "theme.css").read_text(encoding="utf-8")
-for asset in ("duet", "wordmark", "cat", "bird"):
-    encoded = base64.b64encode((UI_DIR / f"{asset}.svg").read_bytes()).decode("ascii")
-    theme = theme.replace(f"@{asset}@", f"data:image/svg+xml;base64,{encoded}")
-st.html(f"<style>{theme}</style>")
-st.html((UI_DIR / "header.html").read_text(encoding="utf-8"))
+st.html("<style>" + stylesheet((UI_DIR / "theme.css").read_text(),
+                                (UI_DIR / "mark.svg").read_bytes(),
+                                (UI_DIR / "metal.svg").read_bytes()) + "</style>")
 voice_busy = st.session_state.get("pending_voice") is not None
 voice_progress_slot = None
 if voice_busy:
@@ -149,6 +146,7 @@ def stream_reply(messages: list[dict[str, str]], evidence: list[Passage], langua
         "repeat_penalty": 1.0,
         "max_tokens": MAX_OUTPUT_TOKENS,
         "stream": True,
+        "stream_options": {"include_usage": True},
     }
     with requests.post(
         f"{MODEL_ENDPOINT}/v1/chat/completions", json=payload, stream=True, timeout=(10, 180)
@@ -168,6 +166,9 @@ def stream_reply(messages: list[dict[str, str]], evidence: list[Passage], langua
             chunk = json.loads(data)
             if chunk.get("error"):
                 raise RuntimeError("Model isteği tamamlayamadı.")
+            usage = chunk.get("usage")
+            if isinstance(usage, dict):
+                st.session_state.metrics.update(usage)
             choices = chunk.get("choices", [])
             if not choices:
                 continue
@@ -233,7 +234,12 @@ st.session_state.setdefault("drawings", {})
 
 def render_answer(index: int, text: str, trace: str = "") -> None:
     global voice_progress_slot
+    label = "Python" if trace.startswith("Python") else "Bilge <span>Q4_K_M</span>"
+    st.html(f'<div class="byline">{label}</div>')
     st.markdown(text)
+    if index in st.session_state.interrupted:
+        st.warning("Yanıt tamamlanmadı.")
+        return
     graphic = st.session_state.drawings.get(index)
     if graphic:
         st.image(graphic, width="stretch")
@@ -241,6 +247,8 @@ def render_answer(index: int, text: str, trace: str = "") -> None:
                            key=f"download_{index}", on_click="ignore")
     if trace:
         st.html(f'<span class="allomaze-trace">{html.escape(trace)}</span>')
+    with st.expander("Kopyala"):
+        st.code(text, language=None, wrap_lines=True)
     pending = st.session_state.get("pending_voice")
     if pending and pending[0] == index:
         voice_progress_slot = st.empty()
@@ -283,23 +291,116 @@ except (OSError, ValueError, sqlite3.Error):
     LOGGER.exception("Extra document sync failed")
     extra_count = 0
     st.warning("Ek bilgi klasörü eşitlenemedi.")
+state = st.session_state
+state.setdefault("archive", {})
+state.setdefault("serial", 0)
+state.setdefault("chat", 0)
+state.setdefault("interrupted", set())
+state.setdefault("metrics", {})
+state.setdefault("window", 20)
+FIELDS = ("messages", "rag_traces", "voice_messages", "chat_documents",
+          "message_languages", "drawings", "interrupted", "metrics")
+
+
+def switch_chat(target=None, rewrite=None):
+    if state.messages:
+        state.archive[state.chat] = {k: state[k] for k in FIELDS}
+        while len(state.archive) > 20 and target is None:
+            del state.archive[next(iter(state.archive))]
+    if target is None:
+        state.serial += 1
+        target = state.serial
+    source = state.archive.pop(target, {})
+    if rewrite is not None:
+        source = state.archive[state.chat].copy()
+        end = len(state.messages) - 2
+        source["messages"] = state.messages[:end]
+        for key in ("drawings", "message_languages", "rag_traces"):
+            source[key] = {i: v for i, v in state[key].items() if i < end}
+        for key in ("voice_messages", "interrupted"):
+            source[key] = {i for i in state[key] if i < end}
+        source["chat_documents"] = state.chat_documents.copy()
+        source["metrics"] = {}
+        state.retry = rewrite
+    for key in FIELDS:
+        state[key] = source.get(key, type(state[key])())
+    state.chat = target
+    state.window = 20
+    for key in ("last_sources", "speech", "speech_autoplay", "speech_error",
+                "pending_voice", "last_language"):
+        state.pop(key, None)
+    if state.messages:
+        state.last_language = state.message_languages.get(len(state.messages)-1, "tr")
+    st.rerun()
+
+
+def technical_panel():
+    st.caption("Bilge 9B · Q4_K_M · llama.cpp")
+    st.markdown("[Bilge ile geliştirilmiştir](https://bilge.gov.tr/license) · Bağımsız proje")
+    metrics = state.metrics
+    if "seconds" in metrics:
+        st.write(f'Son model yanıtı · {metrics["seconds"]:.2f} sn')
+        if isinstance(metrics.get("completion_tokens"), int):
+            tokens = metrics["completion_tokens"]
+            st.write(f'{tokens} çıktı tokenı · {tokens / max(.001, metrics["seconds"]):.1f} token/sn (uçtan uca)')
+        if "prompt_tokens" in metrics:
+            st.write(f'Girdi · {metrics["prompt_tokens"]} token')
+    if st.button("Durumu sorgula", icon=":material/refresh:", disabled=voice_busy):
+        try:
+            info = {line.split(":")[0]: int(line.split()[1]) for line in
+                    Path("/proc/meminfo").read_text().splitlines()
+                    if line.startswith(("MemTotal:", "MemAvailable:"))}
+            free = info["MemAvailable"] / 1048576
+            used = info["MemTotal"] / 1048576 - free
+            st.write(f"Sistem RAM · {used:.1f} GiB kullanımda, {free:.1f} GiB kullanılabilir")
+        except (OSError, KeyError, ValueError, IndexError):
+            st.caption("Sistem belleği okunamadı.")
+        try:
+            result = requests.get(f"{MODEL_ENDPOINT}/props", timeout=(2, 4))
+            if result.status_code == 503:
+                st.info("Model henüz hazır değil.")
+                return
+            result.raise_for_status()
+            props = result.json()
+            st.write("Uykuda" if props.get("is_sleeping") else "Sunucu erişilebilir")
+            limit = props.get("default_generation_settings", {}).get("n_ctx")
+            if limit:
+                st.write(f"Bağlam kapasitesi · {limit} token")
+                if all(isinstance(metrics.get(k), int) for k in ("prompt_tokens", "completion_tokens")):
+                    used_tokens = metrics["prompt_tokens"] + metrics["completion_tokens"]
+                    st.caption(f"Son istekte kullanılan · {used_tokens} / {limit}")
+        except (requests.RequestException, ValueError):
+            st.warning("Model sunucusuna ulaşılamadı.")
+
+
 with st.sidebar:
-    st.header("Allomaze", anchor=False)
-    if st.button("Yeni sohbet", icon=":material/add:", width="stretch", disabled=voice_busy):
-        st.session_state.drawings = {}
-        st.session_state.messages = []
-        st.session_state.rag_traces = {}
-        st.session_state.voice_messages = set()
-        st.session_state.chat_documents = {}
-        st.session_state.message_languages = {}
-        st.session_state.pop("last_language", None)
-        for key in ("last_sources", "speech", "speech_autoplay", "speech_error", "pending_voice"):
-            st.session_state.pop(key, None)
-        st.rerun()
-    with st.container(key="voice_card"):
-        st.subheader("Seslendirme", anchor=False)
-        st.caption("Türkçe veya İngilizce yanıtları dinlemek için “Sesli oku”ya bas.")
-    with st.expander("Bilgi kaynakları"):
+    st.html('<div class="brand"><div><strong>Allomaze<b>.</b></strong><small>Yerel Yapay Zekâ Çalışma Alanı</small></div></div>')
+    if st.button("Yeni sohbet", icon=":material/add_comment:", type="primary", width="stretch", disabled=voice_busy):
+        switch_chat()
+    with st.expander(f"Sohbetler · {len(state.archive) + bool(state.messages)}", icon=":material/forum:"):
+        st.caption("Son 20 geçmiş sohbet bu oturumda saklanır. Oturum kapanınca silinir.")
+        query = st.text_input("Oturumda ara").casefold()
+        if state.messages:
+            st.caption("Açık · " + state.messages[0]["content"][:45])
+        if not state.archive:
+            st.caption("Yeni sohbet açtığında önceki konuşman burada görünür.")
+        for key, snapshot in reversed(list(state.archive.items())):
+            items = snapshot["messages"]
+            if any(query in entry["content"].casefold() for entry in items):
+                if st.button(items[0]["content"][:45], key=f"history_{key}", disabled=voice_busy):
+                    switch_chat(key)
+    with st.expander("Bilge 9B · Teknik bilgiler", icon=":material/layers:"):
+        technical_panel()
+    with st.expander("Araçlar", icon=":material/category:"):
+        st.caption("Python · Örnek mesajlar")
+        st.code("hesapla (15+3)/7\ngrafik sin(x)\nx^2 grafiğini çiz\ndaire çiz\nçiz bir yelkenli", language=None)
+        st.caption("Basit şekiller ve grafikler doğrudan çizilir. Diğer çizimlerde Bilge şekil önerir. Dosyayı SVG olarak indirebilirsin.")
+        st.caption("Mikrofon · Türkçe ve İngilizce. Yanıtı dinlemek için Sesli oku’yu seç.")
+    with st.expander("Ayarlar", icon=":material/settings:"):
+        dark = st.toggle("Koyu tema")
+        modes = {"Uyarlanabilir": "adaptive", "Azaltılmış": "reduced", "Dengeli": "balanced", "Sinematik": "cinema"}
+        motion = modes[st.selectbox("Hareket", list(modes))]
+    with st.expander("Kütüphane", icon=":material/menu_book:"):
         files = st.file_uploader("Bilgi belgesi ekle", type=["txt", "md"],
                                  accept_multiple_files=True, disabled=voice_busy)
         remaining_bytes = 512 * 1024
@@ -318,17 +419,35 @@ with st.sidebar:
         st.caption("[Türkçe Vikipedi · 20231101.tr](https://huggingface.co/datasets/wikimedia/wikipedia) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) · GFDL")
     st.caption("16K bağlam · Yerel A* RAG")
 
-for index, message in enumerate(st.session_state.messages):
+mode = "fresh" if not state.messages else "reading" if len(state.messages) >= 10 else "active"
+theme = "night" if dark else "day"
+st.html((UI_DIR / "header.html").read_text().replace("@mode@", mode).replace("@motion@", motion + " " + theme))
+if len(state.messages) > state.window and st.button("Önceki mesajları göster"):
+    state.window += 20
+    st.rerun()
+start = max(0, len(state.messages) - state.window)
+for index, message in enumerate(state.messages[start:], start):
     with st.chat_message(message["role"], avatar=BOT_AVATAR if message["role"] == "assistant" else USER_AVATAR):
         if message["role"] == "assistant":
             render_answer(index, message["content"], st.session_state.rag_traces.get(index, ""))
         else:
+            st.html('<div class="human">Sen</div>')
             st.markdown(message["content"])
             if index in st.session_state.voice_messages:
                 st.caption("Yapay zekâ ile yazıya çevrildi · Bitig / Whisper")
 
+if state.messages and not voice_busy:
+    last = state.messages[-2]["content"]
+    with st.container(horizontal=True):
+        if st.button("Yeniden üret", icon=":material/refresh:"):
+            switch_chat(rewrite=last)
+        with st.popover("Düzenle", icon=":material/edit:"):
+            edited = st.text_area("Son mesaj", last, key=f"edit_{state.chat}_{len(state.messages)}")
+            if st.button("Yeni sürüm gönder", disabled=not edited.strip()):
+                switch_chat(rewrite=edited.strip())
+
 submission = st.chat_input(
-    "Ses üretiliyor…" if voice_busy else "Mesajını yaz…", accept_audio=True, audio_sample_rate=16000,
+    "Ses üretiliyor…" if voice_busy else "Bilge’ye bir şey sor…", accept_audio=True, audio_sample_rate=16000,
     accept_file="multiple", file_type=["txt", "md", "wav", "mp3", "m4a", "ogg", "flac"],
     submit_mode="disable" if voice_busy else "stop", disabled=voice_busy, key="allomaze_chat",
 )
@@ -365,7 +484,7 @@ if voice_busy:
         st.session_state.pop("pending_voice", None)
     st.rerun()
 
-text_question = submission.text.strip() if submission else ""
+text_question = submission.text.strip() if submission else state.pop("retry", "")
 audio_recording = submission.audio if submission else None
 if submission:
     for uploaded_file in submission.files:
@@ -410,21 +529,24 @@ if question:
     language = audio_language or detect_language(question, st.session_state.get("last_language", "tr"))
     st.session_state.last_language = language
     user_message = {"role": "user", "content": question}
-    old_messages = list(st.session_state.messages)
-    user_index = len(old_messages)
+    old_messages = [m for i, m in enumerate(state.messages)
+                    if (i | 1) not in state.interrupted]
+    user_index = len(state.messages)
     st.session_state.messages.extend([user_message, {"role": "assistant", "content": ""}])
     st.session_state.message_languages[user_index + 1] = language
     if audio_recording:
         st.session_state.voice_messages.add(user_index)
     with st.chat_message("user", avatar=USER_AVATAR):
+        st.html('<div class="human">Sen</div>')
         st.markdown(question)
         if audio_recording:
             st.caption("Yapay zekâ ile yazıya çevrildi · Bitig / Whisper")
     with st.chat_message("assistant", avatar=BOT_AVATAR):
+        st.html('<div class="generating byline">Yanıt hazırlanıyor…</div>')
+        state.interrupted.add(user_index + 1)
         answer = ""
         rag_result = None
         evidence = []
-        completed = False
         try:
             expression = arithmetic_expression(question)
             drawing = drawing_request(question)
@@ -473,12 +595,21 @@ if question:
                                 nonlocal_answer["content"] += chunk
                                 yield chunk
                     with inference_lock(), closing(tracked_stream()) as stream:
+                        state.metrics = {}
+                        started = time.monotonic()
                         answer = st.write_stream(stream)
+                        state.metrics["seconds"] = time.monotonic() - started
             if not isinstance(answer, str) or not answer.strip():
                 raise RuntimeError("Model boş bir yanıt gönderdi. Tekrar dene.")
-            completed = True
+            state.interrupted.discard(user_index + 1)
         except (requests.RequestException, ValueError, RuntimeError) as error:
-            st.error(f"Yanıt alınamadı: {error}")
+            if isinstance(error, requests.RequestException):
+                detail = "Model sunucusu yanıt vermedi. Bağlantıyı kontrol edip yeniden dene."
+            else:
+                detail = str(error)
+            if not state.messages[-1]["content"]:
+                state.messages[-1]["content"] = detail
+            st.error(detail)
         finally:
             if isinstance(answer, str) and answer.strip():
                 st.session_state.messages[-1]["content"] = answer
@@ -487,5 +618,4 @@ if question:
             st.session_state.last_sources = evidence
             if rag_result:
                 st.session_state.rag_traces[user_index + 1] = rag_result.breadcrumb(len(evidence))
-        if completed:
-            st.rerun()
+        st.rerun()

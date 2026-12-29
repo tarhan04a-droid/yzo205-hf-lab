@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 480" width="480" height="480">
+<defs>
+<linearGradient id="ruby" x2=".32" y2="1">
+<stop stop-color="#270103"/><stop offset=".22" stop-color="#800008"/><stop offset=".46" stop-color="#fb0009"/><stop offset=".49" stop-color="#ff5950"/><stop offset=".5" stop-color="#e10002"/><stop offset="1" stop-color="#490000"/>
+</linearGradient>
+<linearGradient id="chrome" x2=".8" y2=".5">
+<stop stop-color="#191011"/><stop offset=".23" stop-color="#fff"/><stop offset=".38" stop-color="#a58f87"/><stop offset=".55" stop-color="#fff7ee"/><stop offset=".58" stop-color="#421f1b"/><stop offset=".91" stop-color="#111"/><stop offset="1" stop-color="#ffd5c4"/>
+</linearGradient>
+<linearGradient id="edge" x2="0" y2="1"><stop stop-color="#fff"/><stop offset=".3" stop-color="#f97864"/><stop offset=".5" stop-color="#370000"/><stop offset="1" stop-color="#ffb3a2"/></linearGradient>
+</defs>
+<g transform="rotate(0 240 240)">
+    <path d="M200 41L246 13 275 45 241 34Z" fill="url(#chrome)" stroke="url(#edge)" stroke-width="3"/>
+    <path d="M265 83L300 34 347 48 313 94Z" fill="url(#chrome)" stroke="#42211b" stroke-width="2"/>
+    <path d="M273 80L302 41 339 51 311 88Z" fill="url(#ruby)" stroke="url(#edge)" stroke-width="3"/>
+    <path d="M278 81L309 76 335 54 311 87Z" fill="#2b0807" opacity=".57"/>
+    <path d="M328 24L351 23 373 42Z" fill="url(#chrome)"/>
+    </g>
+<g transform="rotate(45 240 240)">
+    <path d="M200 41L246 13 275 45 241 34Z" fill="url(#chrome)" stroke="url(#edge)" stroke-width="3"/>
+    <path d="M265 83L300 34 347 48 313 94Z" fill="url(#chrome)" stroke="#42211b" stroke-width="2"/>
+    <path d="M273 80L302 41 339 51 311 88Z" fill="url(#chrome)" stroke="url(#edge)" stroke-width="3"/>
+    <path d="M278 81L309 76 335 54 311 87Z" fill="#2b0807" opacity=".57"/>
+    <path d="M328 24L351 23 373 42Z" fill="url(#chrome)"/>
+    </g>
+<g transform="rotate(90 240 240)">
+    <path d="M200 41L246 13 275 45 241 34Z" fill="url(#chrome)" stroke="url(#edge)" stroke-width="3"/>
+    <path d="M265 83L300 34 347 48 313 94Z" fill="url(#chrome)" stroke="#42211b" stroke-width="2"/>
+    <path d="M273 80L302 41 339 51 311 88Z" fill="url(#chrome)" stroke="url(#edge)" stroke-width="3"/>
+    <path d="M278 81L309 76 335 54 311 87Z" fill="#2b0807" opacity=".57"/>
+    <path d="M328 24L351 23 373 42Z" fill="url(#chrome)"/>
+    </g>
+<g transform="rotate(135 240 240)">
+    <path d="M200 41L246 13 275 45 241 34Z" fill="url(#chrome)" stroke="url(#edge)" stroke-width="3"/>
+    <path d="M265 83L300 34 347 48 313 94Z" fill="url(#chrome)" stroke="#42211b" stroke-width="2"/>
+    <path d="M273 80L302 41 339 51 311 88Z" fill="url(#ruby)" stroke="url(#edge)" stroke-width="3"/>
+    <path d="M278 81L309 76 335 54 311 87Z" fill="#2b0807" opacity=".57"/>
+    <path d="M328 24L351 23 373 42Z" fill="url(#chrome)"/>
+    </g>
+<g transform="rotate(180 240 240)">
+    <path d="M200 41L246 13 275 45 241 34Z" fill="url(#chrome)" stroke="url(#edge)" stroke-width="3"/>
+    <path d="M265 83L300 34 347 48 313 94Z" fill="url(#chrome)" stroke="#42211b" stroke-width="2"/>
+    <path d="M273 80L302 41 339 51 311 88Z" fill="url(#ruby)" stroke="url(#edge)" stroke-width="3"/>
+    <path d="M278 81L309 76 335 54 311 87Z" fill="#2b0807" opacity=".57"/>
+    <path d="M328 24L351 23 373 42Z" fill="url(#chrome)"/>
+    </g>
+<g transform="rotate(225 240 240)">
+    <path d="M200 41L246 13 275 45 241 34Z" fill="url(#chrome)" stroke="url(#edge)" stroke-width="3"/>
+    <path d="M265 83L300 34 347 48 313 94Z" fill="url(#chrome)" stroke="#42211b" stroke-width="2"/>
+    <path d="M273 80L302 41 339 51 311 88Z" fill="url(#chrome)" stroke="url(#edge)" stroke-width="3"/>
+    <path d="M278 81L309 76 335 54 311 87Z" fill="#2b0807" opacity=".57"/>
+    <path d="M328 24L351 23 373 42Z" fill="url(#chrome)"/>
+    </g>
+<g transform="rotate(270 240 240)">
+    <path d="M200 41L246 13 275 45 241 34Z" fill="url(#chrome)" stroke="url(#edge)" stroke-width="3"/>
+    <path d="M265 83L300 34 347 48 313 94Z" fill="url(#chrome)" stroke="#42211b" stroke-width="2"/>
+    <path d="M273 80L302 41 339 51 311 88Z" fill="url(#ruby)" stroke="url(#edge)" stroke-width="3"/>
+    <path d="M278 81L309 76 335 54 311 87Z" fill="#2b0807" opacity=".57"/>
+    <path d="M328 24L351 23 373 42Z" fill="url(#chrome)"/>
+    </g>
+<g transform="rotate(315 240 240)">
+    <path d="M200 41L246 13 275 45 241 34Z" fill="url(#chrome)" stroke="url(#edge)" stroke-width="3"/>
+    <path d="M265 83L300 34 347 48 313 94Z" fill="url(#chrome)" stroke="#42211b" stroke-width="2"/>
+    <path d="M273 80L302 41 339 51 311 88Z" fill="url(#ruby)" stroke="url(#edge)" stroke-width="3"/>
+    <path d="M278 81L309 76 335 54 311 87Z" fill="#2b0807" opacity=".57"/>
+    <path d="M328 24L351 23 373 42Z" fill="url(#chrome)"/>
+    </g>
+<path transform="translate(240 240) scale(1.04) translate(-240 -240)" d="M240 89L284 133H347V196L391 240 347 284V347H284L240 391 196 347H133V284L89 240 133 196V133H196Z" fill="url(#chrome)" stroke="url(#chrome)" stroke-width="5"/>
+<path transform="translate(240 240) scale(1) translate(-240 -240)" d="M240 89L284 133H347V196L391 240 347 284V347H284L240 391 196 347H133V284L89 240 133 196V133H196Z" fill="url(#ruby)" stroke="url(#chrome)" stroke-width="4"/>
+<path transform="translate(240 240) scale(0.9) translate(-240 -240)" d="M240 89L284 133H347V196L391 240 347 284V347H284L240 391 196 347H133V284L89 240 133 196V133H196Z" fill="url(#edge)" stroke="url(#chrome)" stroke-width="2"/>
+<path transform="translate(240 240) scale(0.86) translate(-240 -240)" d="M240 89L284 133H347V196L391 240 347 284V347H284L240 391 196 347H133V284L89 240 133 196V133H196Z" fill="url(#ruby)" stroke="url(#chrome)" stroke-width="3"/>
+<path d="M118 240L158 200V157H201L240 118 276 157H323V200L360 240 321 219 242 197 162 264Z" fill="#ff776e" opacity=".24"/>
+<path d="M140 240L240 147 339 240 240 333Z" fill="url(#chrome)" stroke="url(#edge)" stroke-width="5"/>
+<path d="M158 240L240 163 322 240 240 317Z" fill="url(#ruby)"/>
+<path d="M171 240L240 181 300 240H262L240 220 219 240 240 262 254 249H288L240 296 186 240Z" fill="url(#chrome)" stroke="url(#edge)" stroke-width="3"/>
+</svg>
