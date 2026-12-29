@@ -50,7 +50,7 @@ COPY --from=stt-build /src/whisper/build/bin/whisper-cli /opt/whisper/whisper-cl
 COPY --from=tts-runtime /opt/llama /opt/llama
 COPY --from=tts-build /src/mtmd-project/build/mtmd/libmtmd.so.1.2.0 /opt/llama/libmtmd.so.1.2.0
 ENV LD_LIBRARY_PATH=/opt/llama
-COPY app.py rag.py voice.py local_tools.py .
+COPY app.py rag.py voice.py local_tools.py prismata.py .
 COPY knowledge/ knowledge/
 COPY ui/ ui/
 COPY .streamlit/config.toml .streamlit/config.toml

@@ -22,3 +22,4 @@
 
 !ui/aircraft/
 !ui/aircraft/*.png
+!prismata.py

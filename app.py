@@ -396,6 +396,9 @@ with st.sidebar:
         st.code("hesapla (15+3)/7\ngrafik sin(x)\nx^2 grafiğini çiz\ndaire çiz\nçiz bir yelkenli", language=None)
         st.caption("Basit şekiller ve grafikler doğrudan çizilir. Diğer çizimlerde Bilge şekil önerir. Dosyayı SVG olarak indirebilirsin.")
         st.caption("Mikrofon · Türkçe ve İngilizce. Yanıtı dinlemek için Sesli oku’yu seç.")
+    if os.getenv("ALLOMAZE_PRISMATA") == "1":
+        import prismata
+        prismata.panel()
     with st.expander("Ayarlar", icon=":material/settings:"):
         dark = st.toggle("Koyu tema")
         aircraft = st.selectbox("Havacılık görseli", ["Dönüşümlü", "KAAN", "KIZILELMA", "Kapalı"])
