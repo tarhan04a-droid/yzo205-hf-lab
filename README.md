@@ -137,14 +137,3 @@ Aritmetikte sayı başına 8 basamak, 128 karakter, tam sayı üslerinde ±32 ve
 Grafik örneklemesi çok hızlı değişimleri ve süreksizlikleri kaçırabilir.
 Python serbest kod çalıştırmaz. Şematik çizimlerin doğruluğu modelin önerdiği koordinatlara bağlıdır.
 Teknik paneldeki sistem belleği Linux /proc/meminfo verisidir, tek başına model tüketimini göstermez.
-
-### Yerel Prismata bağlantısı
-
-Prismata Docker ağı hazır olduğunda Compose 2.24.4+ ile aşağıdaki yapılandırmayı kullan.
-
-    docker compose -f compose.yaml -f compose.prismata.yaml up -d --build
-
-Allomaze adresi http://127.0.0.1:8500 olur. Ağ adı farklıysa PRISMATA_NETWORK değerini ayarla.
-Prismata paneli yalnız yerel yapılandırmada görünür. Görsel üretme düğmesi 768×512 boyutunda
-20 adımlı tek iş gönderir. Durumu yenile ile sonucu al. Prismata işi sohbetlerden bağımsızdır.
-KAAN ve KIZILELMA PNG dosyaları ui/aircraft içinde yereldir. Fotoğrafları içeren web imajını yayımlama.
