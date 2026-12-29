@@ -1,0 +1,33 @@
+<div class="bilge-clock" lang="tr" aria-label="Bilgisayarın yerel saati">
+  <div class="clock-face">
+    <time><span class="hours">––</span><b>:</b><span class="minutes">––</span><small class="seconds">––</small></time>
+    <span class="ticks" aria-hidden="true"></span>
+  </div>
+  <div class="calendar">Yerel saat</div>
+</div>
+<script>
+(() => {
+  const clock = document.querySelector(".bilge-clock");
+  if (!clock) return;
+  const formatDate = new Intl.DateTimeFormat("tr-TR", {
+    weekday:"long", day:"numeric", month:"long", year:"numeric"
+  });
+  const two = value => String(value).padStart(2, "0");
+  const put = (key, value) => {
+    const el = clock.querySelector("." + key);
+    if (el && el.textContent !== value) el.textContent = value;
+  };
+  const tick = () => {
+    if (!clock.isConnected) return;
+    const now = new Date();
+    put("hours", two(now.getHours()));
+    put("minutes", two(now.getMinutes()));
+    put("seconds", two(now.getSeconds()));
+    put("calendar", formatDate.format(now));
+    clock.querySelector("time").dateTime = now.toISOString();
+    clock.dataset.timer = String(setTimeout(tick, 1000 - now.getMilliseconds()));
+  };
+  clearTimeout(Number(clock.dataset.timer));
+  tick();
+})();
+</script>

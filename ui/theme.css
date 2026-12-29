@@ -127,3 +127,21 @@
     animation:bilge-turn 1.8s ease-in-out infinite alternate;
   }
 }
+
+.bilge-clock {border-bottom:1px solid var(--rule);padding:0 0 16px;margin:0 0 4px;color:var(--ink)}
+.clock-face {display:flex;align-items:center;gap:16px}
+.bilge-clock time {font:800 40px/1.08 Inter,"Segoe UI",Arial,sans-serif;letter-spacing:-.045em;font-variant-numeric:tabular-nums}
+.bilge-clock b {color:var(--red);padding:0 2px}
+.bilge-clock .seconds {font-size:18px;margin-left:6px;color:var(--accent);letter-spacing:0}
+.bilge-clock .calendar {font-size:14px;font-weight:550;color:var(--muted);margin-top:5px}
+.bilge-clock .ticks {flex:1;height:25px;transform:skew(-24deg);margin-right:6px;
+ background:repeating-linear-gradient(90deg,var(--red) 0 3px,transparent 3px 8px);
+ clip-path:polygon(0 70%,24% 70%,24% 50%,48% 50%,48% 28%,72% 28%,72% 0,100% 0,100% 100%,0 100%)}
+.bilge-usage {border-top:1px solid var(--rule);padding-top:15px;font-size:13px}
+.bilge-usage .metric-row {display:flex;justify-content:space-between;align-items:baseline;gap:6px;flex-wrap:wrap}
+.bilge-usage strong {font-weight:650}
+.bilge-usage span {font-variant-numeric:tabular-nums;color:var(--muted)}
+.bilge-usage progress {display:block;width:100%;height:6px;margin:7px 0 15px;appearance:none;border:none;background:var(--rule);border-radius:4px;overflow:hidden}
+.bilge-usage progress::-webkit-progress-bar {background:var(--rule)}
+.bilge-usage progress::-webkit-progress-value {background:linear-gradient(90deg,#98000d,#e60012)}
+.bilge-usage progress::-moz-progress-bar {background:var(--red)}
