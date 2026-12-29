@@ -98,6 +98,7 @@ def compact_context(messages: list[dict[str, str]], evidence: list[Passage], lan
     properties = requests.get(f"{MODEL_ENDPOINT}/props", timeout=(10, 30))
     properties.raise_for_status()
     context_size = int(properties.json()["default_generation_settings"]["n_ctx"])
+    st.session_state.metrics["capacity"] = context_size
     budget = context_size - MAX_OUTPUT_TOKENS - 64
     system = {"role": "system", "content": SYSTEM_PROMPT_EN if language == "en" else SYSTEM_PROMPT + " Yalnızca Türkçe yanıt ver."}
     latest = [system, messages[-1]]
@@ -169,6 +170,12 @@ def stream_reply(messages: list[dict[str, str]], evidence: list[Passage], langua
             usage = chunk.get("usage")
             if isinstance(usage, dict):
                 st.session_state.metrics.update(usage)
+                details = usage.get("prompt_tokens_details")
+                if isinstance(details, dict) and isinstance(details.get("cached_tokens"), int):
+                    st.session_state.metrics["reused"] = details["cached_tokens"]
+            timings = chunk.get("timings")
+            if isinstance(timings, dict) and isinstance(timings.get("cache_n"), int):
+                st.session_state.metrics["reused"] = timings["cache_n"]
             choices = chunk.get("choices", [])
             if not choices:
                 continue
@@ -339,6 +346,60 @@ def switch_chat(target=None, rewrite=None):
     st.rerun()
 
 
+def capture_kv_snapshot(metrics):
+    """Read only occupancy counters while the single inference lock is held."""
+    try:
+        response = requests.get(f"{MODEL_ENDPOINT}/slots", timeout=(1, 2))
+        if not response.ok:
+            return
+        slots = response.json()
+        if not isinstance(slots, list) or len(slots) != 1 or not isinstance(slots[0], dict):
+            return
+        slot = slots[0]
+        for key in ("n_tokens", "n_past", "n_tokens_cached", "tokens_cached"):
+            count = slot.get(key)
+            if type(count) is int and 0 <= count <= metrics.get("capacity", 0):
+                metrics["kv_tokens"] = count
+                break
+    except (requests.RequestException, ValueError):
+        return
+
+
+def usage_panel():
+    metrics = state.metrics
+    limit = metrics.get("capacity")
+    if not limit or "seconds" not in metrics:
+        st.caption("Bağlam ve KV kullanımı ilk Bilge yanıtından sonra görünür.")
+        return
+
+    def meter(label, count):
+        if type(count) is not int or count < 0:
+            return f'<div class="metric-row"><strong>{label}</strong><span>Veri yok</span></div>'
+        value = f"{count:,} / {limit:,}".replace(",", ".")
+        return (f'<div class="metric-row"><strong>{label}</strong><span>{value}</span></div>'
+                f'<progress aria-label="{label}" max="{limit}" value="{count}"></progress>')
+
+    used = metrics.get("total_tokens")
+    if used is None and all(type(metrics.get(k)) is int for k in ("prompt_tokens", "completion_tokens")):
+        used = metrics["prompt_tokens"] + metrics["completion_tokens"]
+    kv = metrics.get("kv_tokens")
+    estimated = kv is None and type(used) is int and 0 < used <= limit
+    if estimated:
+        # Single sequence, no sliding past the budget. The last sampled token
+        # normally has not been fed back to the decoder when generation ends.
+        kv = used - 1
+    st.caption("Son Bilge yanıtı · token")
+    st.html('<div class="bilge-usage">' + meter("Bağlam", used)
+            + meter("KV · Q8_0" + (" ≈" if estimated else ""), kv) + '</div>')
+    reused = metrics.get("reused")
+    if type(reused) is int and reused >= 0:
+        st.caption(f"Önbellekten yeniden kullanılan · {reused} token")
+    if estimated:
+        st.caption("KV tahmini · son yanıtın token sayısından son üretilen token çıkarıldı.")
+    elif kv is None:
+        st.caption("Sunucu KV doluluğunu bildirmedi.")
+
+
 def technical_panel():
     st.caption("Bilge 9B · Q4_K_M · llama.cpp")
     st.markdown("[Bilge ile geliştirilmiştir](https://bilge.gov.tr/license) · Bağımsız proje")
@@ -379,6 +440,8 @@ def technical_panel():
 
 
 with st.sidebar:
+    # The script is a static bundled asset. Never interpolate messages or uploads.
+    st.html((UI_DIR / "clock.html").read_text(), unsafe_allow_javascript=True)
     st.html('<div class="brand"><div><strong>Allomaze<b>.</b></strong><small>Yerel Yapay Zekâ Çalışma Alanı</small></div></div>')
     if st.button("Yeni sohbet", icon=":material/add_comment:", type="primary", width="stretch", disabled=voice_busy):
         switch_chat()
@@ -433,7 +496,7 @@ with st.sidebar:
             knowledge.extend(passages(document.name, content))
         st.caption(f"{wikipedia_count():,} Vikipedi makalesi · {extra_count} kalıcı ek belge")
         st.caption("[Türkçe Vikipedi · 20231101.tr](https://huggingface.co/datasets/wikimedia/wikipedia) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) · GFDL")
-    st.caption("16K bağlam · Yerel A* RAG")
+    usage_panel()
 
 mode = "fresh" if not state.messages else "reading" if len(state.messages) >= 10 else "active"
 theme = "night" if dark else "day"
@@ -650,6 +713,7 @@ if question:
                         started = time.monotonic()
                         answer = st.write_stream(stream)
                         state.metrics["seconds"] = time.monotonic() - started
+                        capture_kv_snapshot(state.metrics)
             if not isinstance(answer, str) or not answer.strip():
                 raise RuntimeError("Model boş bir yanıt gönderdi. Tekrar dene.")
             state.interrupted.discard(user_index + 1)

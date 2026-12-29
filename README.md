@@ -138,3 +138,11 @@ Aritmetikte sayı başına 8 basamak, 128 karakter, tam sayı üslerinde ±32 ve
 Grafik örneklemesi çok hızlı değişimleri ve süreksizlikleri kaçırabilir.
 Python serbest kod çalıştırmaz. Şematik çizimlerin doğruluğu modelin önerdiği koordinatlara bağlıdır.
 Teknik paneldeki sistem belleği Linux /proc/meminfo verisidir, tek başına model tüketimini göstermez.
+
+### Saat ve bellek göstergeleri
+
+Saat ve tarih tarayıcıdaki cihazdan alınır. Saat bilgisini sunucuya gönderen bir zamanlayıcı yoktur.
+Yan menüdeki bağlam, son Bilge isteğinin girdi ve çıktı tokenlarını içerir.
+KV · Q8_0 göstergesi tek model yuvasının yanıt sonundaki token sayısıdır.
+Sayaç yoksa yaklaşık değer ≈ ile gösterilir. Son üretilen tokenın henüz modele geri verilmediği varsayılır.
+Bu, ayrılan RAM miktarını veya uyku sırasındaki doluluğu ölçmez. Yeniden kullanılan token sayısı ayrı raporlanır.
