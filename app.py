@@ -368,29 +368,36 @@ def capture_kv_snapshot(metrics):
 def usage_panel():
     metrics = state.metrics
     limit = metrics.get("capacity")
-    if not limit or "seconds" not in metrics:
-        st.caption("Bağlam ve KV kullanımı ilk Bilge yanıtından sonra görünür.")
-        return
+    ready = type(limit) is int and limit > 0 and "seconds" in metrics
 
-    def meter(label, count):
-        if type(count) is not int or count < 0:
-            return f'<div class="metric-row"><strong>{label}</strong><span>Veri yok</span></div>'
-        value = f"{count:,} / {limit:,}".replace(",", ".")
-        return (f'<div class="metric-row"><strong>{label}</strong><span>{value}</span></div>'
-                f'<progress aria-label="{label}" max="{limit}" value="{count}"></progress>')
+    def meter(label, count, approximate=False):
+        valid = ready and type(count) is int and count >= 0
+        prefix = "≈ " if approximate else ""
+        ratio = 100 * count / limit if valid else 0
+        percent = prefix + f"%{ratio:.1f}".replace(".", ",") if valid else "—"
+        value = prefix + f"{count:,} / {limit:,}".replace(",", ".") if valid else "Veri yok"
+        desc = f"{label} · {value} token" if valid else f"{label} · {value}"
+        return (
+            f'<div class="usage-item" title="{desc}">'
+            f'<span class="usage-ring" aria-hidden="true" style="--fill:{min(100, ratio):.4f}%"></span>'
+            f'<strong>{label}</strong><b>{percent}</b><small>{value}</small></div>'
+        )
 
     used = metrics.get("total_tokens")
     if used is None and all(type(metrics.get(k)) is int for k in ("prompt_tokens", "completion_tokens")):
         used = metrics["prompt_tokens"] + metrics["completion_tokens"]
     kv = metrics.get("kv_tokens")
-    estimated = kv is None and type(used) is int and 0 < used <= limit
+    estimated = ready and kv is None and type(used) is int and 0 < used <= limit
     if estimated:
         # Single sequence, no sliding past the budget. The last sampled token
         # normally has not been fed back to the decoder when generation ends.
         kv = used - 1
-    st.caption("Son Bilge yanıtı · token")
+    st.caption("Son Bilge yanıtı · token" if ready else "Bağlam ve önbellek")
     st.html('<div class="bilge-usage">' + meter("Bağlam", used)
-            + meter("KV · Q8_0" + (" ≈" if estimated else ""), kv) + '</div>')
+            + meter("KV · Q8_0", kv, estimated) + '</div>')
+    if not ready:
+        st.caption("İlk Bilge yanıtıyla güncellenir.")
+        return
     reused = metrics.get("reused")
     if type(reused) is int and reused >= 0:
         st.caption(f"Önbellekten yeniden kullanılan · {reused} token")
