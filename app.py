@@ -15,7 +15,7 @@ import requests
 import streamlit as st
 
 from local_tools import (MAX_FACTORIAL, SCENE_PROMPT, arithmetic_expression, calculate_arithmetic,
-                         drawing_request, plot_svg, scene_svg)
+                         drawing_request, everyday_tool, plot_svg, scene_svg)
 from rag import (Passage,
                  local_passages, passages, search, wikipedia_count, focused_passage,
                  old_name_phrase, place_phrase, sync_extra_docs)
@@ -398,7 +398,17 @@ with st.sidebar:
         technical_panel()
     with st.expander("Araçlar", icon=":material/category:"):
         st.caption("Python · Örnek mesajlar")
-        st.code("200!\nhesapla (15+3)/7\ngrafik sin(x)\nx^2 grafiğini çiz\ndaire çiz\nçiz bir yelkenli", language=None)
+        examples = {
+            "Hesaplama": ["200!", "850’nin %15’i", "karekök 144", "sin(30°)", "2x + 3 = 11"],
+            "Sayılar": ["EBOB 48 36", "EKOK 12 18", "kombinasyon 10 3", "permütasyon 8 2"],
+            "İstatistik": ["istatistik 4 8 12 20", "ortalama 2,5; 3,5", "medyan 1 3 8"],
+            "Birim ve tarih": ["5 km kaç m", "72 °F kaç °C", "01.02.2026 ile 01.03.2026 arası kaç gün"],
+            "Çizim": ["grafik sin(x)", "x^2 grafiğini çiz", "daire çiz", "çiz bir yelkenli"],
+        }
+        category = st.selectbox("İşlem türü", list(examples))
+        for sample in examples[category]:
+            st.markdown(f"· {sample}")
+        st.caption("Örneği mesaj alanına yazabilirsin. Açılar ° işareti yoksa radyandır.")
         st.caption("Basit şekiller ve grafikler doğrudan çizilir. Diğer çizimlerde Bilge şekil önerir. Dosyayı SVG olarak indirebilirsin.")
         st.caption("Mikrofon · Türkçe ve İngilizce. Yanıtı dinlemek için Sesli oku’yu seç.")
     with st.expander("Ayarlar", icon=":material/settings:"):
@@ -565,7 +575,20 @@ if question:
         try:
             expression = arithmetic_expression(question)
             drawing = drawing_request(question)
-            if drawing:
+            tool = None
+            if not drawing and expression is None:
+                try:
+                    tool = everyday_tool(question)
+                except ValueError as error:
+                    tool = "Hesaplama", str(error)
+            if tool:
+                name, answer = tool
+                state.rag_traces[user_index + 1] = f"Python · {name}"
+                if len(answer) > 512:
+                    state.calculations[user_index + 1] = answer
+                    answer = f"{len(answer)} basamak · {answer[:24]}…{answer[-12:]}"
+                st.markdown(answer)
+            elif drawing:
                 kind, subject = drawing
                 with st.spinner("Grafik hazırlanıyor…" if kind == "plot" else "Çizim hazırlanıyor…"):
                     try:

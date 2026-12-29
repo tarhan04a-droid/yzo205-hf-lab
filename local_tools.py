@@ -223,3 +223,138 @@ def scene_svg(shapes):
             attrs = " ".join(f'{k}="{v}"' for k, v in zip(keys[kind].split(), points, strict=True))
         body.append(f'<{kind} {attrs} fill="{color}" stroke="{color}" stroke-width="3"/>')
     return canvas("".join(body))
+
+
+# Natural-language shortcuts. Inputs are data only, never Python source.
+NUMBER = r"([+-]?[0-9]{1,12}(?:[.,][0-9]{1,10})?)"
+UNITS = (
+    {"mm": ".001", "cm": ".01", "m": "1", "km": "1000", "inç": ".0254", "ft": ".3048", "mil": "1609.344"},
+    {"mg": ".001", "g": "1", "kg": "1000", "ton": "1000000"},
+    {"ml": ".001", "cl": ".01", "l": "1", "litre": "1", "m³": "1000"},
+    {"sn": "1", "saniye": "1", "dk": "60", "dakika": "60", "saat": "3600", "gün": "86400", "hafta": "604800"},
+    {"m²": "1", "km²": "1000000", "hektar": "10000", "dönüm": "1000"},
+)
+
+
+def number(value):
+    return Decimal(value.replace(",", "."))
+
+
+def display(value):
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError
+        return format(value, ".12g")
+    text = format(value, "f")
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def linear_side(source):
+    """Collect coefficients of signed terms like 3x - 2 + x."""
+    if not re.fullmatch(r"[+-]?(?:\d+(?:\.\d+)?(?:\*?x)?|x)(?:[+-](?:\d+(?:\.\d+)?(?:\*?x)?|x))*", source):
+        raise ValueError
+    a = b = Fraction(0)
+    for term in re.findall(r"[+-]?[^+-]+", source):
+        if term.endswith("x"):
+            coeff = term[:-1].rstrip("*")
+            a += Fraction(coeff + "1" if coeff in ("", "+", "-") else coeff)
+        else:
+            b += Fraction(term)
+    return a, b
+
+
+def everyday_tool(question):
+    """Return a trace and answer, or None for ordinary chat."""
+    if len(question) > 512:
+        return None
+    text = question.casefold().replace("i̇", "i").replace("’", "'").strip(" .?\n")
+    text = text.replace("−", "-").replace("×", "*")
+    text = re.sub(r"^(?:hesapla|çöz|calculate|solve)\s+", "", text)
+    text = re.sub(r"\s+(?:hesapla|çöz|nedir|kaçtır|kaç|kaç eder)$", "", text)
+    match = re.fullmatch(NUMBER + r"\s*'?(?:nin|nın|nun|nün|in|ın|un|ün)?\s*(?:%|yüzde)\s*" +
+                         NUMBER + r"\s*'?(?:si|sı|su|sü|i|ı|u|ü)?", text)
+    if match:
+        return "Yüzde", display(number(match[1]) * number(match[2]) / 100)
+    match = re.fullmatch(NUMBER + r"\s*%\s+(?:of\s+)?" + NUMBER, text)
+    if match:
+        return "Yüzde", display(number(match[1]) * number(match[2]) / 100)
+    match = re.fullmatch(NUMBER + r"\s*([a-zçüöğşı²³°]+)\s+(?:kaç|to|in|→)\s+([a-zçüöğşı²³°]+)", text)
+    if match:
+        value = number(match[1])
+        source, target = match[2], match[3]
+        for units in UNITS:
+            if source in units and target in units:
+                result = value * Decimal(units[source]) / Decimal(units[target])
+                return "Birim dönüşümü", f"{display(result)} {target}"
+        scales = {"c", "f", "°c", "°f"}
+        if source in scales and target in scales:
+            if source[-1] != target[-1]:
+                value = value * 9 / 5 + 32 if source[-1] == "c" else (value - 32) * 5 / 9
+            return "Sıcaklık", f"{display(value)} °{target[-1].upper()}"
+        if any(source in u or target in u for u in UNITS):
+            raise ValueError("Bu iki birim arasında desteklenen bir dönüşüm yok.")
+    match = re.fullmatch(r"(?:karekök\s*|√\s*|sqrt\s*)" + NUMBER, text)
+    if match:
+        value = number(match[1])
+        if value < 0:
+            raise ValueError("Negatif sayıların gerçek karekökü yoktur.")
+        return "Karekök", display(value.sqrt())
+    match = re.fullmatch(r"(sin|cos|tan|ln|log|log10|sqrt|abs)\s*\(\s*" + NUMBER + r"\s*(°|derece)?\s*\)", text)
+    if match:
+        op, raw, degree = match.groups()
+        value = float(number(raw))
+        if degree:
+            if op not in {"sin", "cos", "tan"}:
+                raise ValueError("Derece yalnızca trigonometrik işlemlerde kullanılabilir.")
+            if op == "tan" and value % 180 == 90:
+                raise ValueError("Bu açıda tanjant tanımsızdır.")
+            value = math.radians(value)
+        functions = {"sin": math.sin, "cos": math.cos, "tan": math.tan, "ln": math.log,
+                     "log": math.log, "log10": math.log10, "sqrt": math.sqrt, "abs": abs}
+        try:
+            return "Bilimsel hesap", display(functions[op](value))
+        except ValueError as exc:
+            raise ValueError("Bu işlem gerçek sayılarda tanımsız.") from exc
+    match = re.fullmatch(r"(ebob|ekok|gcd|lcm|kombinasyon|permütasyon)\s*[:(]?\s*(\d{1,9})[ ,;]+(\d{1,9})\)?", text)
+    if match:
+        op, a, b = match[1], int(match[2]), int(match[3])
+        if op in ("kombinasyon", "permütasyon") and not (b <= a <= 500):
+            raise ValueError("Kombinasyon ve permütasyon için 0 ≤ r ≤ n ≤ 500 olmalı.")
+        fn = {"ebob": math.gcd, "gcd": math.gcd, "ekok": math.lcm, "lcm": math.lcm,
+              "kombinasyon": math.comb, "permütasyon": math.perm}[op]
+        return op.upper(), str(fn(a, b))
+    match = re.fullmatch(r"(ortalama|medyan|toplam|istatistik|standart sapma|mean|median|sum)[: ]+([0-9.,; +\-]+)", text)
+    if match:
+        import statistics
+        parts = re.split(r"[;\s]+" if ";" in match[2] else r"[,\s]+", match[2].strip())
+        if not all(re.fullmatch(NUMBER, part) for part in parts):
+            raise ValueError("Sayıları boşlukla, ondalıklı değerleri noktalı virgülle ayır.")
+        values = list(map(number, parts))
+        measures = {"Ortalama": statistics.mean(values), "Medyan": statistics.median(values),
+                    "Toplam": sum(values), "Standart sapma": statistics.pstdev(values),
+                    "En küçük": min(values), "En büyük": max(values)}
+        key = {"mean": "Ortalama", "median": "Medyan", "sum": "Toplam"}.get(match[1], match[1].capitalize())
+        if key in measures:
+            return "İstatistik", display(measures[key])
+        return "İstatistik", "\n\n".join(f"{k}: {display(v)}" for k, v in measures.items())
+    match = re.fullmatch(r"(\d{2}\.\d{2}\.\d{4})\s+(?:ile\s+)?(\d{2}\.\d{2}\.\d{4})(?: arası(?:nda)? kaç gün)?", text)
+    if match:
+        from datetime import datetime
+        try:
+            first, last = (datetime.strptime(day, "%d.%m.%Y") for day in match.groups())
+        except ValueError as exc:
+            raise ValueError("Geçerli iki tarih gir. Örnek: 01.02.2026 01.03.2026") from exc
+        return "Tarih farkı", f"{abs((last - first).days)} gün"
+    if "x" in text and text.count("=") == 1 and re.fullmatch(r"[0-9x., +*=-]+", text):
+        try:
+            left, right = text.replace(" ", "").replace(",", ".").split("=")
+            a, b = linear_side(left)
+            c, d = linear_side(right)
+        except ValueError as exc:
+            raise ValueError("Birinci dereceden denklem gir. Örnek: 2x + 3 = 11") from exc
+        if a == c:
+            return "Denklem", "Sonsuz çözüm var." if b == d else "Çözüm yok."
+        return "Denklem", f"x = {(d - b) / (a - c)}"
+    return None
