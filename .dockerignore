@@ -18,3 +18,4 @@
 !.streamlit/config.toml
 
 !ui/voice-reference.wav
+!local_tools.py

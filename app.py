@@ -14,7 +14,9 @@ from pathlib import Path
 import requests
 import streamlit as st
 
-from rag import (Passage, SearchResult, arithmetic_expression, calculate_arithmetic,
+from local_tools import (SCENE_PROMPT, arithmetic_expression, calculate_arithmetic,
+                         drawing_request, plot_svg, scene_svg)
+from rag import (Passage,
                  local_passages, passages, search, wikipedia_count, focused_passage,
                  old_name_phrase, place_phrase, sync_extra_docs)
 from voice import choose_emotion, detect_language, prefetch_voice_weights, transcribe_with_language, synthesize
@@ -205,9 +207,38 @@ def queue_speech(index: int, text: str) -> None:
     st.session_state.pop("speech_error", None)
 
 
+def illustrate(subject):
+    basics = {"kare": ["rect", "#b80010", 250, 90, 300, 300],
+              "daire": ["circle", "#b80010", 400, 240, 160],
+              "üçgen": ["polygon", "#b80010", 400, 60, 600, 400, 200, 400]}
+    if subject in basics:
+        return scene_svg([basics[subject]])
+    if len(subject) > 512:
+        raise ValueError
+    with inference_lock():
+        response = requests.post(f"{MODEL_ENDPOINT}/v1/chat/completions", json={
+            "model": MODEL_NAME, "temperature": 0.15, "max_tokens": 1024,
+            "response_format": {"type": "json_object"},
+            "messages": [{"role": "system", "content": SCENE_PROMPT},
+                         {"role": "user", "content": subject}]}, timeout=(10, 180))
+        response.raise_for_status()
+    try:
+        return scene_svg(json.loads(response.json()["choices"][0]["message"]["content"])["shapes"])
+    except (KeyError, IndexError, TypeError, RecursionError) as error:
+        raise ValueError from error
+
+
+st.session_state.setdefault("drawings", {})
+
+
 def render_answer(index: int, text: str, trace: str = "") -> None:
     global voice_progress_slot
     st.markdown(text)
+    graphic = st.session_state.drawings.get(index)
+    if graphic:
+        st.image(graphic, width="stretch")
+        st.download_button("SVG indir", graphic, "allomaze.svg", "image/svg+xml",
+                           key=f"download_{index}", on_click="ignore")
     if trace:
         st.html(f'<span class="allomaze-trace">{html.escape(trace)}</span>')
     pending = st.session_state.get("pending_voice")
@@ -255,6 +286,7 @@ except (OSError, ValueError, sqlite3.Error):
 with st.sidebar:
     st.header("Allomaze", anchor=False)
     if st.button("Yeni sohbet", icon=":material/add:", width="stretch", disabled=voice_busy):
+        st.session_state.drawings = {}
         st.session_state.messages = []
         st.session_state.rag_traces = {}
         st.session_state.voice_messages = set()
@@ -395,9 +427,23 @@ if question:
         completed = False
         try:
             expression = arithmetic_expression(question)
-            if expression is not None:
+            drawing = drawing_request(question)
+            if drawing:
+                kind, subject = drawing
+                with st.spinner("Grafik hazırlanıyor…" if kind == "plot" else "Çizim hazırlanıyor…"):
+                    try:
+                        graphic = plot_svg(subject) if kind == "plot" else illustrate(subject)
+                    except ValueError as error:
+                        raise RuntimeError("Grafik çizilemedi. Örnek: grafik sin(x)" if kind == "plot"
+                                           else "Şekiller doğrulanamadı. Daha basit bir çizim iste.") from error
+                st.session_state.drawings[user_index + 1] = graphic
+                answer = (("Function plot" if language == "en" else "Fonksiyon grafiği")
+                          + " · x ∈ [−10, 10], y ∈ [−12, 12]" if kind == "plot"
+                          else ("Vector drawing" if language == "en" else "Vektör çizimi"))
+                st.session_state.rag_traces[user_index + 1] = "Python · SVG"
+            elif expression is not None:
                 # Numeric expressions do not wake Bilge or search any FTS table.
-                rag_result = SearchResult((), (), 0.0, [])
+                st.session_state.rag_traces[user_index + 1] = "Python · Aritmetik"
                 try:
                     answer = calculate_arithmetic(expression)
                 except ZeroDivisionError:
