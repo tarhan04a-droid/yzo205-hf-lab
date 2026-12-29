@@ -398,6 +398,7 @@ with st.sidebar:
         st.caption("Mikrofon · Türkçe ve İngilizce. Yanıtı dinlemek için Sesli oku’yu seç.")
     with st.expander("Ayarlar", icon=":material/settings:"):
         dark = st.toggle("Koyu tema")
+        aircraft = st.selectbox("Havacılık görseli", ["Dönüşümlü", "KAAN", "KIZILELMA", "Kapalı"])
         modes = {"Uyarlanabilir": "adaptive", "Azaltılmış": "reduced", "Dengeli": "balanced", "Sinematik": "cinema"}
         motion = modes[st.selectbox("Hareket", list(modes))]
     with st.expander("Kütüphane", icon=":material/menu_book:"):
@@ -421,7 +422,16 @@ with st.sidebar:
 
 mode = "fresh" if not state.messages else "reading" if len(state.messages) >= 10 else "active"
 theme = "night" if dark else "day"
-st.html((UI_DIR / "header.html").read_text().replace("@mode@", mode).replace("@motion@", motion + " " + theme))
+header = (UI_DIR / "header.html").read_text().replace("@mode@", mode).replace("@motion@", motion + " " + theme)
+if aircraft == "Dönüşümlü":
+    aircraft = ("KAAN", "KIZILELMA")[state.chat % 2]
+photo = UI_DIR / "aircraft" / (aircraft.lower() + ".png")
+if aircraft != "Kapalı" and mode != "reading" and photo.is_file():
+    encoded = base64.b64encode(photo.read_bytes()).decode("ascii")
+    header = header.replace('<div class="bands"></div>',
+        f'<figure class="aircraft"><img alt="{aircraft}" src="data:image/png;base64,{encoded}">'
+        f'<figcaption>{aircraft}</figcaption></figure>')
+st.html(header)
 if len(state.messages) > state.window and st.button("Önceki mesajları göster"):
     state.window += 20
     st.rerun()

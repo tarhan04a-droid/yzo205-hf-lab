@@ -59,7 +59,7 @@ WebGL, harici yazı tipi, zamanlayıcıyla sunucu sorgusu ve yeni model indirmes
 | ui/theme.css | CSS, akışkan | Özgün ışık bantları, temalar ve nokta dokusu |
 | Kullanıcı referansları | PNG 1672×941 ve 710×1536 | Yalnız yönlendirme, dağıtılmaz |
 
-KAAN ve KIZILELMA için lisanslı bağımsız çizim sağlanana kadar görsel ekleme.
+KAAN (860×553) ve KIZILELMA (860×573) kullanıcı PNG fotoğrafları 1 ve 7, ui/aircraft altında yalnız yerel kullanım içindir. Git dışında kalır. Yerel web imajını yayımlama.
 Yayın lisansı belirlenmeden özgün dosyalar için üçüncü taraf kullanım izni varsayma.
 
 ## Kabul

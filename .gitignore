@@ -22,3 +22,5 @@ __pycache__/
 *.db-journal
 *.db-wal
 *.db-shm
+
+/ui/aircraft/

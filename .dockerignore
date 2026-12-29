@@ -19,3 +19,6 @@
 
 !ui/voice-reference.wav
 !local_tools.py
+
+!ui/aircraft/
+!ui/aircraft/*.png
