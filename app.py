@@ -3,6 +3,7 @@ import html
 import json
 import logging
 import os
+import re
 import subprocess
 import sqlite3
 import threading
@@ -16,7 +17,7 @@ import streamlit as st
 
 from local_tools import (MAX_FACTORIAL, SCENE_PROMPT, arithmetic_expression, calculate_arithmetic,
                          drawing_request, everyday_tool, plot_svg, scene_svg)
-from rag import (Passage,
+from rag import (Passage, fold_turkish,
                  local_passages, passages, search, wikipedia_count, focused_passage,
                  old_name_phrase, place_phrase, sync_extra_docs)
 from voice import choose_emotion, detect_language, transcribe_with_language, synthesize
@@ -93,6 +94,31 @@ def prompt_token_count(messages: list[dict[str, str]]) -> int:
     return len(tokens.json()["tokens"])
 
 
+def small_talk(question):
+    """Match whole social turns only, including elongated informal Turkish."""
+    if len(question) > 120:
+        return None
+    words = re.findall(r"[a-z0-9]+", fold_turkish(question.casefold()))
+    text = " ".join(re.sub(r"([a-z])\1{2,}", r"\1", word) for word in words)
+    text = re.sub(r"^(?:kanka|aga|dostum|bilge|abi) ", "", text)
+    text = re.sub(r" (?:kanka|aga|dostum|bilge|abi|ya|lan|bro)$", "", text)
+    text = re.sub(r"^(?:selam|merhaba|slm|hey) ", "", text)
+    if re.fullmatch(r"(?:na+|ne ?ya+)[bp]i?yo(?:n|sun|rsun)?|ne yapiyorsun", text):
+        return "tr", "Ne yapıyorsun?"
+    if re.fullmatch(r"naber|napiyon|ne haber|nasilsin|nasilsiniz|nasil gidiyor|ne var ne yok", text):
+        return "tr", "Nasılsın?"
+    if re.fullmatch(r"(?:ben de |ben )?(?:iyiyim|iyidir|fena degil|iyi)(?: ya)? sen(?: nasilsin)?", text):
+        return "tr", "Ben iyiyim, ya sen?"
+    if text in {"merhaba", "meraba", "slm", "selam", "selamlar", "selamun aleykum",
+                "gunaydin", "iyi aksamlar", "iyi geceler", "gorusuruz", "tesekkurler",
+                "tesekkur ederim", "sag ol", "sagol", "iyiyim", "sikildim", "sohbet edelim", "ya sen"}:
+        return "tr", question
+    if text in {"hi", "hello", "hey", "how are you", "how are you doing", "what s up",
+                "what are you doing", "thanks", "thank you", "good morning", "bye"}:
+        return "en", question
+    return None
+
+
 def compact_context(messages: list[dict[str, str]], evidence: list[Passage], language: str) -> list[dict[str, str]]:
     # Read the actual context size allocated to the single model slot.
     properties = requests.get(f"{MODEL_ENDPOINT}/props", timeout=(10, 30))
@@ -101,6 +127,14 @@ def compact_context(messages: list[dict[str, str]], evidence: list[Passage], lan
     st.session_state.metrics["capacity"] = context_size
     budget = context_size - MAX_OUTPUT_TOKENS - 64
     system = {"role": "system", "content": SYSTEM_PROMPT_EN if language == "en" else SYSTEM_PROMPT + " Yalnızca Türkçe yanıt ver."}
+    if small_talk(messages[-1]["content"]):
+        system = {"role": "system", "content": (
+            "Sen Allomaze adlı yapay zekâ sohbet asistanısın. Kullanıcı seninle samimi bir şekilde "
+            "sohbet ediyor. Türkçe konuş, kısa ve doğal karşılık ver. Ne yaptığını sorarsa "
+            "onunla sohbet ettiğini söyle. Belge, kaynak veya doğrulama konusunu açma."
+            if language == "tr" else
+            "You are Allomaze, an AI assistant. Respond to this casual conversation briefly "
+            "and naturally in English. Do not bring up sources or verification.")}
     latest = [system, messages[-1]]
     if prompt_token_count(latest) > budget:
         raise RuntimeError(f"Soru kullanılabilir {budget} token sınırını aşıyor.")
@@ -621,7 +655,8 @@ if audio_recording:
         st.error("Ses kaydı çözümlenemedi. Daha kısa bir kayıt dene.")
 question = text_question.strip()
 if question:
-    language = audio_language or detect_language(question, st.session_state.get("last_language", "tr"))
+    social = small_talk(question)
+    language = social[0] if social else audio_language or detect_language(question, state.get("last_language", "tr"))
     st.session_state.last_language = language
     user_message = {"role": "user", "content": question}
     old_messages = [m for i, m in enumerate(state.messages)
@@ -695,14 +730,18 @@ if question:
                                   f"İfade veya sonuç sınırı aşıldı ya da biçim hatalı. 0–{MAX_FACTORIAL} arası her tam sayı için tek ! kullan.")
                 st.markdown(answer)
             else:
-                rag_result = search(question, top_k=2, documents=knowledge)
-                normalized_question = rag_result.normalized_question or question
-                evidence = [focused_passage(normalized_question, Passage(passage.source, f"{passage.source}: {passage.text}", passage.url, passage.extra))
-                            for passage in rag_result.passages]
-                if old_name_phrase(question) and not evidence:
+                if social:
+                    normalized_question = social[1]
+                    state.rag_traces[user_index + 1] = "Sohbet · Belge araması yapılmadı"
+                else:
+                    rag_result = search(question, top_k=2, documents=knowledge)
+                    normalized_question = rag_result.normalized_question or question
+                    evidence = [focused_passage(normalized_question, Passage(passage.source, f"{passage.source}: {passage.text}", passage.url, passage.extra))
+                                for passage in rag_result.passages]
+                if not social and old_name_phrase(question) and not evidence:
                     answer = "Bu yerin eski adını yerel bilgi kaynaklarımda doğrulayamadım. Adını doğru yazıp tekrar sorabilir misin?"
                     st.markdown(answer)
-                elif place_phrase(question) and not evidence:
+                elif not social and place_phrase(question) and not evidence:
                     answer = ("Bu yerin konumunu yerel bilgi kaynaklarımda doğrulayamadım. "
                               "Yer aldığı il veya bölgeyi biliyorsan belirtir misin?")
                     st.markdown(answer)
