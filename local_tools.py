@@ -11,10 +11,10 @@ def arithmetic_expression(question: str) -> str | None:
     expression = re.sub(r"^(?:what is|what's|how much is|calculate|compute|hesapla)\s+", "", expression)
     expression = re.sub(r"\s*(?:kaç(?:tır)?|nedir|ne eder|equals)\s*[?.!]*$", "", expression)
     expression = expression.rstrip(" ?!=.")
-    expression = expression.translate(str.maketrans("×÷−", "*/-"))
+    expression = expression.translate(str.maketrans("×÷−,", "*/-.")).replace("^", "**")
     if not expression or len(expression) > 128:
         return None
-    if not re.fullmatch(r"[0-9+*/().\s-]+", expression) or "**" in expression or "//" in expression:
+    if not re.fullmatch(r"[0-9+*/().\s-]+", expression) or "//" in expression:
         return None
     if not re.search(r"[+*/-]", expression[1:]):
         return None
@@ -32,6 +32,12 @@ def arithmetic_expression(question: str) -> str | None:
 def calculate_arithmetic(expression: str) -> str:
     """Return the exact result when possible, without calling the language model."""
     def evaluate(node: ast.AST) -> Fraction:
+        result = compute(node)
+        if max(result.numerator.bit_length(), result.denominator.bit_length()) > 4096:
+            raise ValueError("Result too large")
+        return result
+
+    def compute(node: ast.AST) -> Fraction:
         if isinstance(node, ast.Constant) and type(node.value) in (int, float):
             return Fraction(ast.get_source_segment(expression, node))
         if isinstance(node, ast.UnaryOp):
@@ -50,6 +56,10 @@ def calculate_arithmetic(expression: str) -> str:
                 return left * right
             if isinstance(node.op, ast.Div):
                 return left / right
+            if isinstance(node.op, ast.Pow) and right.denominator == 1 and abs(right) <= 32:
+                bits = max(left.numerator.bit_length(), left.denominator.bit_length())
+                if bits * abs(right.numerator) <= 4096:
+                    return left ** right.numerator
         raise ValueError("Unsupported arithmetic operation")
 
     result = evaluate(ast.parse(expression, mode="eval").body)
@@ -60,11 +70,11 @@ def calculate_arithmetic(expression: str) -> str:
         while denominator % factor == 0:
             denominator //= factor
     with localcontext() as context:
-        context.prec = max(40, len(str(abs(result.numerator))) + 30)
+        context.prec = max(40, result.numerator.bit_length() + result.denominator.bit_length())
         decimal = Decimal(result.numerator) / Decimal(result.denominator)
         if denominator == 1:
             return format(decimal, "f")
-        approximate = format(decimal, ".12f").rstrip("0").rstrip(".")
+        approximate = format(decimal, ".12g")
     return f"{result.numerator}/{result.denominator} ≈ {approximate}"
 
 
@@ -73,9 +83,14 @@ def drawing_request(question):
     plot = re.fullmatch(r"(?:/?grafik|/?plot)\s+(.+)|(.+?)\s+grafiğini çiz", text)
     if plot:
         return "plot", plot[1] or plot[2]
+    if re.fullmatch(r"(?:y|f\(x\))\s*=\s*.+? çiz", text):
+        return "plot", text[:-4]
     draw = re.fullmatch(r"(?:/?çiz|/?draw)\s+(.+)|(.+?)\s+çiz(?:er misin)?", text)
     if draw:
-        return "draw", draw[1] or draw[2]
+        subject = draw[1] or draw[2]
+        if re.fullmatch(r"[x0-9+*/^.() -]+", subject) and "x" in subject:
+            return "plot", subject
+        return "draw", subject
     return None
 
 

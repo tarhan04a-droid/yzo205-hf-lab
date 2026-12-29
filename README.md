@@ -114,3 +114,26 @@ docker compose up -d
 - [Bitig Large 1.0](https://huggingface.co/turkish-sa-asr/bitig-large-v1.0) · Apache 2.0, Q8 GGML; whisper.cpp v1.9.6. Makine tarafından üretilen transkriptler etiketlenir.
 - [Whisper Small GGML](https://huggingface.co/ggerganov/whisper.cpp) · İngilizce konuşma tanıma ve dil belirleme.
 - [VoxCPM2](https://huggingface.co/openbmb/VoxCPM2) · Apache 2.0; [ggml-org/VoxCPM2-GGUF](https://huggingface.co/ggml-org/VoxCPM2-GGUF), llama.cpp b13368 CPU.
+
+## Yerel dal · White Edition
+
+Bu bölüm yalnızca local/personal-assistant dalına aittir. 8 GB AWS teslimi için main dalını kullan.
+Görsel sistem DESIGN.md içinde açıklanmıştır. Streamlit'in web imajını bu dalın kaynaklarından yeniden derle.
+Sohbet araması, düzenleme ve yeniden üretme aynı tarayıcı oturumunda çalışır.
+Son 20 geçmiş sohbet bellekte tutulur. Düzenleme ve yeniden üretme yeni sürüm açar.
+Ses ağırlıklarını başlangıçta önceden okuma kapalıdır.
+
+| Mesaj | İşlem |
+| --- | --- |
+| hesapla (3,5+2)^2 | Kesirlerle Python aritmetiği |
+| grafik sin(x) | Radyan cinsinden fonksiyon |
+| x^2 grafiğini çiz | Sabit aralıkta SVG grafiği |
+| daire çiz | Doğrudan yerel şekil |
+| çiz bir yelkenli | Bilge tarafından önerilen basit şekillerin doğrulanması ve SVG üretimi |
+
+Aritmetikte sayı başına 8 basamak, 128 karakter, tam sayı üslerinde ±32 ve ara sonuçlarda
+4096 bit sınırı vardır. Grafikler x için ±10, y için ±12 aralığında örneklenir.
+Çarpma işaretini açıkça yaz. sin, cos, log, exp, sqrt, abs ve pi kullanılabilir.
+Grafik örneklemesi çok hızlı değişimleri ve süreksizlikleri kaçırabilir.
+Python serbest kod çalıştırmaz. Şematik çizimlerin doğruluğu modelin önerdiği koordinatlara bağlıdır.
+Teknik paneldeki sistem belleği Linux /proc/meminfo verisidir, tek başına model tüketimini göstermez.
