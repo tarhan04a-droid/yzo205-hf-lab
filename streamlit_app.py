@@ -3,7 +3,7 @@ import streamlit as st
 
 st.set_page_config(page_title="Allomaze · Bilge", layout="wide", initial_sidebar_state="collapsed")
 # Update the HTTPS origin after EC2 stop/start if the public IP changes.
-origin = "https://13.48.149.23"
+origin = "https://13.60.174.166"
 st.html("""
 <style>
 [data-testid="stMainBlockContainer"] {padding:0;max-width:none}
